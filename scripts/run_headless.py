@@ -7,12 +7,14 @@ script.
 Usage:
   python scripts/run_headless.py                 # run all
   python scripts/run_headless.py skyrim          # all skyrim versions
-  python scripts/run_headless.py skyrim ae       # specific
+  python scripts/run_headless.py skyrim v1.6     # specific
+  python scripts/run_headless.py skyrim/v1.7 f4/og   # a list of folders
   python scripts/run_headless.py f4 ae
 
 Layout:
-  exes/skyrim/se/SkyrimSE.exe              -> CommonLibImport_SE.py
-  exes/skyrim/ae/SkyrimSE.exe              -> CommonLibImport_AE.py
+  exes/skyrim/v1.5/SkyrimSE.exe            -> CommonLibImport_v1_5.py
+  exes/skyrim/v1.6/SkyrimSE.exe            -> CommonLibImport_v1_6.py
+  exes/skyrim/v1.7/SkyrimSE.exe            -> CommonLibImport_v1_7.py
   exes/skyrim/vr/SkyrimVR.exe              -> CommonLibImport_VR.py
   exes/f4/og/Fallout4.exe                  -> CommonLibImport_F4_OG.py
   exes/f4/ng/Fallout4.exe                  -> CommonLibImport_F4_NG.py
@@ -54,7 +56,7 @@ SPOT_CHECKS = {
             ("ActorValue",      "/CommonLibSSE/RE",    4,   0),
         ],
         'labels':    [],
-        'functions': ["AbsorbEffect::ModifyOnStart", "AbsorbEffect::AdjustForPerks"],
+        'functions': ["AbsorbEffect::ModifyOnStart", "ActiveEffect::AdjustForPerks"],
         'min_named': 12000, 'min_enums': 300, 'min_structs': 4500, 'min_syms': 250000,
     },
     'f4': {
@@ -126,14 +128,29 @@ SPOT_CHECKS_OVERRIDES = {
 
 
 sys.path.insert(0, str(REPO_DIR / "scripts" / "core"))
+sys.path.insert(0, str(REPO_DIR / "scripts" / "commonlibsse"))
 from steamless import ensure_unpacked as _ensure_unpacked_impl  # noqa: E402
+import runtimes as skyrim_runtimes  # noqa: E402
+import toolchain  # noqa: E402
 
 
 def _ensure_unpacked(binary: Path) -> Path:
     return _ensure_unpacked_impl(binary, STEAMLESS_CLI)
 
 
+def _check_skyrim(version: str) -> None:
+    """Raise unless the folder is supported and its exe is that minor version."""
+    rt = skyrim_runtimes.RUNTIMES.get(version)
+    if rt is None:
+        raise skyrim_runtimes.RuntimeRejected(
+            f"exes/skyrim/{version}/ is not supported; use "
+            + ", ".join(skyrim_runtimes.RUNTIMES))
+    skyrim_runtimes.resolve_build(rt)
+
+
 def script_for(game: str, version: str) -> Path:
+    if game == 'skyrim' and version in skyrim_runtimes.RUNTIMES:
+        return SCRIPTS_DIR / skyrim_runtimes.RUNTIMES[version].script_name
     if game == 'f4':
         return SCRIPTS_DIR / f"CommonLibImport_F4_{version.upper()}.py"
     if game == 'starfield':
@@ -385,15 +402,18 @@ def _run_one(project, game, version, binary, script_path, monitor):
 
 
 def main():
+    toolchain.require(clang=False)
     args  = sys.argv[1:]
     fg    = args[0] if len(args) > 0 else None
     fv    = args[1] if len(args) > 1 else None
-    targets = discover_targets(fg, fv)
+    if fg and "/" in fg:
+        targets = [t for t in discover_targets() if "{}/{}".format(t[0], t[1]) in args]
+    else:
+        targets = discover_targets(fg, fv)
     if not targets:
         print(f"No targets found in {EXES_ROOT}")
         sys.exit(1)
 
-    os.environ.setdefault("GHIDRA_INSTALL_DIR", str(GHIDRA_DIR))
     import pyghidra
     pyghidra.start(install_dir=GHIDRA_DIR)
 
@@ -415,6 +435,13 @@ def main():
                 print("\n" + "=" * 60)
                 print(f"  {game.upper()} / {version.upper()}: {binary}")
                 print("=" * 60)
+                if game == 'skyrim':
+                    try:
+                        _check_skyrim(version)
+                    except skyrim_runtimes.RuntimeRejected as e:
+                        print(f"ERROR: {e}")
+                        failures.append((game, version, str(e)))
+                        continue
                 binary = _ensure_unpacked(binary)
                 script_path = script_for(game, version)
                 if not script_path.is_file():

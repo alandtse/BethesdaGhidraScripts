@@ -86,11 +86,20 @@ try {
 
     # 2. Submodule archives, expanded under their original paths
     Write-Host "Step 2/6: archiving submodules..."
-    $submodules = git submodule status | ForEach-Object {
+    $submodules = @(git submodule status --recursive | ForEach-Object {
         $line = $_.Trim()
         # format: [+|-]<sha> <path> [(branch)]
         if ($line -match '^[+\-U ]?([0-9a-f]+)\s+(\S+)') {
             [PSCustomObject]@{ Sha = $matches[1]; Path = $matches[2] }
+        }
+    })
+    # The Skyrim 1.6 branch is a plain clone, not a submodule.  It and its
+    # nested commonlib-shared must ship too (GPL-3.0 corresponding source).
+    foreach ($extra in @('extern/CommonLibSSE-v1.6',
+                         'extern/CommonLibSSE-v1.6/lib/commonlib-shared')) {
+        if (Test-Path (Join-Path $RepoRoot "$extra/.git")) {
+            $extraSha = (git -C (Join-Path $RepoRoot $extra) rev-parse HEAD).Trim()
+            $submodules += [PSCustomObject]@{ Sha = $extraSha; Path = $extra }
         }
     }
     foreach ($sm in $submodules) {
@@ -175,7 +184,14 @@ try {
     $expectedLicenses = @(
         'LICENSE',
         'NOTICE.md',
-        'extern/CommonLibSSE/LICENSE',
+        'extern/CommonLibSSE/COPYING.txt',
+        'extern/CommonLibSSE/EXCEPTIONS.md',
+        'extern/CommonLibSSE/lib/commonlib-shared/LICENSE',
+        'extern/CommonLibSSE/lib/commonlib-shared/EXCEPTIONS',
+        'extern/CommonLibSSE-v1.6/COPYING.txt',
+        'extern/CommonLibSSE-v1.6/EXCEPTIONS.md',
+        'extern/CommonLibSSE-v1.6/lib/commonlib-shared/LICENSE',
+        'extern/CommonLibSSE-v1.6/lib/commonlib-shared/EXCEPTIONS',
         'extern/CommonLibF4/LICENSE',
         'extern/CommonLibSF/COPYING',
         'extern/CommonLibSF/EXCEPTIONS'

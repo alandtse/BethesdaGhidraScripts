@@ -1,6 +1,6 @@
 {
-  "reference": "ae",
-  "target": "svr",
+  "reference": "v1.6",
+  "target": "vr",
   "classes": {
     "T_ConcreteFormFactory::VAlchemyItem::::$0CO::": {
       "ref_to_target": {},

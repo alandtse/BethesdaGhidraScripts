@@ -10,17 +10,17 @@ Usage:
   python run.py setup      Install prerequisites + tools (non-interactive)
   python run.py build      Generate scripts + headless import (non-interactive)
   python run.py all        Full pipeline: setup + build + open Ghidra
+
+The first run creates .venv and installs the pinned toolchain listed in
+toolchain.lock.json / requirements.lock (Python 3.14, Ghidra 12.1.4, JDK 25,
+JPype1 1.5.2, LLVM 23.1.7).  Windows 11 x64 only.
 """
 import json
 import os
-import platform
+import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
-import urllib.request
-import zipfile
 from pathlib import Path
 
 REPO_DIR      = Path(__file__).resolve().parent
@@ -36,43 +36,28 @@ PROJECTS_DIR        = REPO_DIR / "ghidraprojects"
 GHIDRA_PROJECT_NAME = "BethesdaGhidraScripts"
 STATE_FILE          = REPO_DIR / ".last_run_state"
 
-GHIDRA_RELEASES_URL    = "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest"
-STEAMLESS_RELEASES_URL = "https://api.github.com/repos/atom0s/Steamless/releases/latest"
-LLVM_RELEASES_URL      = "https://api.github.com/repos/llvm/llvm-project/releases/latest"
-
-REQUIRED_PACKAGES = {
-    "pdbparse": "pdbparse",
-    "pyghidra": "pyghidra",
-    # capstone + numpy are only consumed by scripts/commonlibf4/run_bytesig_port.py
-    # for the masked-retry pass that wildcards rel32 / rip-rel operands on
-    # cross-build matches (AE -> OG / VR).  Without them the byte-sig port still
-    # works for exact 32-byte matches; masked Pass 2 is skipped with a notice.
-    "capstone": "capstone",
-    "numpy":    "numpy",
-}
+sys.path.insert(0, str(SCRIPTS_DIR / "core"))
+sys.path.insert(0, str(SCRIPTS_DIR / "commonlibsse"))
+import toolchain  # noqa: E402  (stdlib only; safe before .venv exists)
+import games as titles  # noqa: E402  (stdlib only)
 
 
 # Supported runtime versions.  Entries marked "fork" are added by this fork
 # on top of doodlum's upstream (which ships SE/AE + F4 AE only).
 # Each tuple: (key, game, version_label, exe_subdir, script_name, source)
 VERSION_CATALOG = [
-    ("se",    "skyrim",    "Skyrim SE 1.5.97",     "skyrim/se",    "CommonLibImport_SE.py",    "upstream"),
-    ("ae",    "skyrim",    "Skyrim AE 1.6.1170",   "skyrim/ae",    "CommonLibImport_AE.py",    "upstream"),
-    ("svr",   "skyrim",    "Skyrim VR 1.4.15",     "skyrim/vr",    "CommonLibImport_VR.py",    "fork"),
+    ("v1.5",  "skyrim",    "Skyrim 1.5.x",         "skyrim/v1.5",  "CommonLibImport_v1_5.py",  "upstream"),
+    ("v1.6",  "skyrim",    "Skyrim 1.6.x",         "skyrim/v1.6",  "CommonLibImport_v1_6.py",  "upstream"),
+    ("v1.7",  "skyrim",    "Skyrim 1.7.x",         "skyrim/v1.7",  "CommonLibImport_v1_7.py",  "fork"),
+    ("vr",    "skyrim",    "Skyrim VR 1.4.15",     "skyrim/vr",    "CommonLibImport_VR.py",    "fork"),
     ("f4og",  "f4",        "Fallout 4 OG 1.10.163","f4/og",        "CommonLibImport_F4_OG.py", "fork"),
     ("f4ng",  "f4",        "Fallout 4 NG 1.10.984","f4/ng",        "CommonLibImport_F4_NG.py", "fork"),
     ("f4ae",  "f4",        "Fallout 4 AE 1.11.191","f4/ae",        "CommonLibImport_F4_AE.py", "upstream"),
     ("f4221", "f4",        "Fallout 4 1.11.221",   "f4/221",       "CommonLibImport_F4_221.py","fork"),
     ("f4vr",  "f4",        "Fallout 4 VR 1.2.72",  "f4/vr",        "CommonLibImport_F4_VR.py", "fork"),
     ("fnv",   "fnv",       "Fallout NV 1.4.0.525", "fnv/og",       "CommonLibImport_FNV.py",   "fork"),
-    ("sf",    "starfield", "Starfield 1.16.236 / 1.16.242 / 1.16.244", "starfield/sf", "CommonLibImport_SF.py",    "fork"),
+    ("sf",    "starfield", "Starfield 1.16.244",   "starfield/sf", "CommonLibImport_SF.py",    "fork"),
 ]
-
-API_HEADERS = {
-    "Accept": "application/vnd.github.v3+json",
-    "User-Agent": "BethesdaGhidraScripts",
-}
-
 
 # =====================================================================
 #  Helpers
@@ -82,53 +67,9 @@ def _header(msg):
     print(f"\n{'=' * 60}\n  {msg}\n{'=' * 60}")
 
 
-def _download(url, dest, label="Downloading"):
-    with urllib.request.urlopen(url) as resp:
-        total = int(resp.headers.get("Content-Length", 0))
-        done = 0
-        with open(dest, "wb") as f:
-            while chunk := resp.read(1024 * 1024):
-                f.write(chunk)
-                done += len(chunk)
-                if total:
-                    print(f"\r  {label}: {done * 100 // total}%", end="", flush=True)
-        if total:
-            print()
-
-
-def _can_import(name):
-    try:
-        __import__(name)
-        return True
-    except ImportError:
-        return False
-
-
 # =====================================================================
 #  Status detection
 # =====================================================================
-
-def _ghidra_version(path):
-    props = path / "Ghidra" / "application.properties"
-    if props.is_file():
-        for line in props.read_text().splitlines():
-            if line.startswith("application.version="):
-                return line.split("=", 1)[1]
-    return None
-
-
-def _clang_version():
-    clang_name = "clang.exe" if sys.platform == "win32" else "clang"
-    local_clang = LLVM_DIR / "bin" / clang_name
-    if local_clang.is_file():
-        os.environ["PATH"] = str(LLVM_DIR / "bin") + os.pathsep + os.environ.get("PATH", "")
-    try:
-        r = subprocess.run(
-            ["clang", "--version"], capture_output=True, text=True, check=True)
-        return r.stdout.strip().splitlines()[0]
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        return None
-
 
 def _discover_exes():
     """Return list of (game, version, exe_path) tuples."""
@@ -161,8 +102,9 @@ def _scripts_exist(games):
     # One parse pass per game emits scripts for every version that game's
     # CommonLib + address libraries support, so check the full set.
     if "skyrim" in games:
-        for name in ("CommonLibImport_SE.py",
-                     "CommonLibImport_AE.py",
+        for name in ("CommonLibImport_v1_5.py",
+                     "CommonLibImport_v1_6.py",
+                     "CommonLibImport_v1_7.py",
                      "CommonLibImport_VR.py"):
             if not (GHIDRA_SCRIPTS_DIR / name).is_file():
                 return False
@@ -183,14 +125,20 @@ def _scripts_exist(games):
 
 
 def _get_submodule_hashes():
-    r = subprocess.run(
-        ["git", "submodule", "status", "--recursive"],
-        cwd=str(REPO_DIR), capture_output=True, text=True, check=True)
     hashes = {}
-    for line in r.stdout.strip().splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 2:
-            hashes[parts[1]] = parts[0].lstrip("+-")
+    if (REPO_DIR / ".git").exists():
+        r = subprocess.run(
+            ["git", "submodule", "status", "--recursive"],
+            cwd=str(REPO_DIR), capture_output=True, text=True)
+        for line in r.stdout.strip().splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2:
+                hashes[parts[1]] = parts[0].lstrip("+-")
+    # Skyrim sources are tracked by runtimes.sync_sources().
+    state = REPO_DIR / ".commonlib_state.json"
+    if state.is_file():
+        for name, info in json.loads(state.read_text()).items():
+            hashes["extern/" + name] = info["commit"]
     return hashes
 
 
@@ -225,211 +173,20 @@ def _save_state(submodules, exes):
 # =====================================================================
 
 def check_prerequisites():
+    """The pinned environment is installed by toolchain.bootstrap() in main()."""
     _header("Prerequisites")
-    if sys.version_info < (3, 10):
-        print(f"  ERROR: Python 3.10+ required (found {sys.version})")
-        sys.exit(1)
-    print(f"  Python {sys.version.split()[0]}")
-
-    missing = [pkg for imp, pkg in REQUIRED_PACKAGES.items()
-               if not _can_import(imp)]
-    if missing:
-        print(f"  Installing: {', '.join(missing)} ...")
-        subprocess.check_call(
-            [sys.executable, "-m", "pip", "install", "--quiet", *missing])
-    print("  Python packages: OK")
+    toolchain.require()
+    print(f"  Python      {sys.version.split()[0]} (.venv)")
+    print(f"  Ghidra      {toolchain.ghidra_version()}")
+    print(f"  JDK         {toolchain.java_version()}")
+    print(f"  Clang       {toolchain.clang_version()}")
 
 
 def update_submodules():
-    _header("Update Submodules")
-    subprocess.run(
-        ["git", "submodule", "update", "--init", "--recursive", "--remote"],
-        cwd=str(REPO_DIR), check=True)
+    """Fetch the latest CommonLib (and address database) sources for every title."""
+    _header("Update CommonLib Sources")
+    titles.fetch_sources({t.game for t in titles.TITLES}, update=True)
     print("  Up to date.")
-
-
-def setup_ghidra():
-    _header("Ghidra")
-
-    old_ghidra = REPO_DIR / "ghidra"
-    if not GHIDRA_DIR.exists() and old_ghidra.exists() and _ghidra_version(old_ghidra):
-        print("  Migrating Ghidra to tools/ ...")
-        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(old_ghidra), str(GHIDRA_DIR))
-
-    ver = _ghidra_version(GHIDRA_DIR)
-    if ver:
-        print(f"  Ghidra {ver} (installed)")
-        return
-
-    print("  Fetching latest release ...")
-    req = urllib.request.Request(GHIDRA_RELEASES_URL, headers=API_HEADERS)
-    with urllib.request.urlopen(req) as resp:
-        release = json.loads(resp.read())
-
-    asset = next(
-        (a for a in release.get("assets", [])
-         if a["name"].endswith(".zip") and "ghidra" in a["name"].lower()),
-        None)
-    if not asset:
-        print("  ERROR: no Ghidra zip found in latest release")
-        sys.exit(1)
-
-    size_mb = asset.get("size", 0) / 1024 / 1024
-    print(f"  {asset['name']} ({size_mb:.0f} MB)")
-
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        _download(asset["browser_download_url"], tmp_path)
-        print("  Extracting ...")
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with zipfile.ZipFile(tmp_path) as zf:
-                zf.extractall(tmpdir)
-            roots = [p for p in Path(tmpdir).iterdir() if p.is_dir()]
-            src = roots[0] if len(roots) == 1 else Path(tmpdir)
-            TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-            if GHIDRA_DIR.exists():
-                shutil.rmtree(GHIDRA_DIR)
-            shutil.copytree(str(src), str(GHIDRA_DIR))
-    finally:
-        tmp_path.unlink(missing_ok=True)
-
-    ver = _ghidra_version(GHIDRA_DIR)
-    print(f"  Ghidra {ver or '?'} installed")
-
-
-def setup_steamless():
-    if sys.platform != "win32":
-        return
-
-    _header("Steamless")
-    cli = STEAMLESS_DIR / "Steamless.CLI.exe"
-    if cli.is_file():
-        print("  Steamless CLI: OK")
-        return
-
-    print("  Fetching latest release ...")
-    req = urllib.request.Request(STEAMLESS_RELEASES_URL, headers=API_HEADERS)
-    try:
-        with urllib.request.urlopen(req) as resp:
-            release = json.loads(resp.read())
-    except Exception as e:
-        print(f"  WARNING: could not fetch Steamless ({e}); DRM removal skipped")
-        return
-
-    asset = next(
-        (a for a in release.get("assets", []) if a["name"].endswith(".zip")),
-        None)
-    if not asset:
-        print("  WARNING: no zip in latest release; DRM removal skipped")
-        return
-
-    print(f"  {asset['name']}")
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        _download(asset["browser_download_url"], tmp_path)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with zipfile.ZipFile(tmp_path) as zf:
-                zf.extractall(tmpdir)
-            hits = list(Path(tmpdir).rglob("Steamless.CLI.exe"))
-            if not hits:
-                print("  WARNING: Steamless.CLI.exe not found in archive")
-                return
-            src = hits[0].parent
-            STEAMLESS_DIR.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(str(src), str(STEAMLESS_DIR), dirs_exist_ok=True)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-
-    print("  Steamless CLI installed")
-
-
-def _ensure_clang():
-    clang_name = "clang.exe" if sys.platform == "win32" else "clang"
-    local_clang = LLVM_DIR / "bin" / clang_name
-
-    if local_clang.is_file():
-        os.environ["PATH"] = str(LLVM_DIR / "bin") + os.pathsep + os.environ["PATH"]
-        ver = _clang_version()
-        if ver:
-            print(f"  {ver}")
-            return
-
-    ver = _clang_version()
-    if ver:
-        print(f"  {ver}")
-        return
-
-    _download_llvm()
-    os.environ["PATH"] = str(LLVM_DIR / "bin") + os.pathsep + os.environ["PATH"]
-    ver = _clang_version()
-    if ver:
-        print(f"  {ver}")
-    else:
-        print("  ERROR: clang not working after LLVM install")
-        sys.exit(1)
-
-
-def _download_llvm():
-    print("  clang not found; downloading LLVM ...")
-
-    req = urllib.request.Request(LLVM_RELEASES_URL, headers=API_HEADERS)
-    with urllib.request.urlopen(req) as resp:
-        release = json.loads(resp.read())
-
-    if sys.platform == "win32":
-        machine = platform.machine().lower()
-        arch = "x86_64" if machine in ("amd64", "x86_64") else "aarch64"
-        suffix = f"{arch}-pc-windows-msvc.tar.xz"
-    elif sys.platform == "darwin":
-        machine = platform.machine().lower()
-        arch = "ARM64" if machine == "arm64" else "X64"
-        suffix = f"macOS-{arch}.tar.xz"
-    else:
-        machine = platform.machine().lower()
-        arch = "ARM64" if machine == "aarch64" else "X64"
-        suffix = f"Linux-{arch}.tar.xz"
-
-    asset = next(
-        (a for a in release.get("assets", [])
-         if a["name"].endswith(suffix) and a["name"].endswith(".tar.xz")),
-        None)
-    if not asset:
-        print(f"  ERROR: no LLVM asset matching *{suffix}")
-        print("  Install LLVM/Clang manually and add clang to PATH.")
-        sys.exit(1)
-
-    size_mb = asset.get("size", 0) / 1024 / 1024
-    print(f"  {asset['name']} ({size_mb:.0f} MB)")
-
-    with tempfile.NamedTemporaryFile(suffix=".tar.xz", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        _download(asset["browser_download_url"], tmp_path)
-        print("  Extracting (this may take several minutes) ...")
-        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(tmp_path, "r:xz") as tar:
-            try:
-                tar.extractall(TOOLS_DIR, filter="data")
-            except TypeError:
-                tar.extractall(TOOLS_DIR)
-        for d in TOOLS_DIR.iterdir():
-            if d.is_dir() and d != LLVM_DIR and (
-                    "clang+llvm" in d.name or "LLVM" in d.name):
-                if LLVM_DIR.exists():
-                    shutil.rmtree(LLVM_DIR)
-                d.rename(LLVM_DIR)
-                break
-    finally:
-        tmp_path.unlink(missing_ok=True)
-
-    clang_name = "clang.exe" if sys.platform == "win32" else "clang"
-    if not (LLVM_DIR / "bin" / clang_name).is_file():
-        print("  ERROR: clang not found after LLVM extraction")
-        sys.exit(1)
-    print("  LLVM installed")
 
 
 def generate_scripts(games=None):
@@ -440,10 +197,10 @@ def generate_scripts(games=None):
         return
 
     _header("Generating Import Scripts")
-    _ensure_clang()
+    titles.fetch_sources(games)
 
     if "skyrim" in games:
-        print("  Skyrim SE / AE / VR ...")
+        print("  Skyrim v1.5 / v1.6 / v1.7 / VR ...")
         subprocess.run(
             [sys.executable,
              str(SCRIPTS_DIR / "commonlibsse" / "parse_commonlib_types.py")],
@@ -481,10 +238,10 @@ def generate_scripts(games=None):
             cwd=str(REPO_DIR), check=True)
 
 
-def run_headless():
+def run_headless(*filters):
     _header("Headless Ghidra Import")
     return subprocess.run(
-        [sys.executable, str(SCRIPTS_DIR / "run_headless.py")],
+        [sys.executable, str(SCRIPTS_DIR / "run_headless.py"), *filters],
         cwd=str(REPO_DIR)).returncode
 
 
@@ -504,43 +261,6 @@ def sf_shift_check():
     subprocess.run(
         [sys.executable, str(SCRIPTS_DIR / "commonlibsf" / "sf_shift_check.py")],
         cwd=str(REPO_DIR))
-
-
-def launch_ghidra():
-    _header("Launching Ghidra")
-    if sys.platform == "win32":
-        launcher = GHIDRA_DIR / "ghidraRun.bat"
-    else:
-        launcher = GHIDRA_DIR / "ghidraRun"
-    if not launcher.is_file():
-        print(f"  WARNING: {launcher.name} not found")
-        return
-
-    project_dir = PROJECTS_DIR / GHIDRA_PROJECT_NAME
-    gpr = project_dir / f"{GHIDRA_PROJECT_NAME}.gpr"
-
-    lock = project_dir / f"{GHIDRA_PROJECT_NAME}.lock"
-    if lock.exists():
-        try:
-            lock.unlink()
-        except OSError:
-            pass
-
-    print(f"  Project: {project_dir.relative_to(REPO_DIR)}/")
-    if sys.platform == "win32":
-        subprocess.Popen(
-            [str(launcher), str(gpr)],
-            cwd=str(GHIDRA_DIR),
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
-    else:
-        subprocess.Popen(
-            [str(launcher), str(gpr)],
-            cwd=str(GHIDRA_DIR),
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
 
 
 def clean_project():
@@ -581,30 +301,23 @@ def _print_status():
     print("=" * 60)
 
     # Tools
-    ghidra_ver = _ghidra_version(GHIDRA_DIR)
-    clang_ver = _clang_version()
-    steamless_ok = (STEAMLESS_DIR / "Steamless.CLI.exe").is_file()
-    pkgs_ok = all(_can_import(imp) for imp in REQUIRED_PACKAGES)
-
     print()
     print("  Tools:")
-    print(f"    Ghidra      : {ghidra_ver or 'not installed'}")
-    print(f"    Clang       : {clang_ver or 'not installed'}")
-    if sys.platform == "win32":
-        print(f"    Steamless   : {'OK' if steamless_ok else 'not installed'}")
-    print(f"    Python pkgs : {'OK' if pkgs_ok else 'missing'}")
+    print(f"    Ghidra      : {toolchain.ghidra_version() or 'not installed'}")
+    print(f"    JDK         : {toolchain.java_version() or 'not installed'}")
+    print(f"    Clang       : {toolchain.clang_version() or 'not installed'}")
+    ok = (STEAMLESS_DIR / "Steamless.CLI.exe").is_file()
+    print(f"    Steamless   : {'OK' if ok else 'not installed'}")
 
     # Versions (catalog-driven)
     print()
-    print("  Supported versions  (legend: + fork-added beyond doodlum upstream)")
-    print(f"    {'':<25} {'exe':<5} {'script':<7} src")
-    for entry in VERSION_CATALOG:
-        _, game, label, subdir, script_name, source = entry
-        exe_ok, script_ok, _ = _version_status(entry)
-        exe_mark    = "✓" if exe_ok else "·"
-        script_mark = "✓" if script_ok else "·"
-        src_mark    = "+ fork" if source == "fork" else "upstream"
-        print(f"    {label:<25} {exe_mark:<5} {script_mark:<7} {src_mark}")
+    print("  Supported games")
+    print(f"    {'':<25} {'exe':<5} {'script':<7}")
+    for title in titles.TITLES:
+        exe_ok, script_ok, found = _title_status(title)
+        detail = f"({', '.join(found)})" if len(title.folders) > 1 and found else ""
+        print(f"    {title.label:<25} {'✓' if exe_ok else '·':<5} "
+              f"{'✓' if script_ok else '·':<7}{detail}")
 
     # Generated scripts + project
     has_project = _project_exists()
@@ -616,23 +329,143 @@ def _print_status():
             if _version_status(entry)[0]}
 
 
+def _title_status(title):
+    """(any exe present, every present exe has its script, folders found)."""
+    found, scripts = [], []
+    for folder in titles.present_folders(title):
+        found.append(folder)
+        entry = next(e for e in VERSION_CATALOG if e[3] == f"{title.game}/{folder}")
+        scripts.append((GHIDRA_SCRIPTS_DIR / entry[4]).is_file())
+    return bool(found), bool(scripts) and all(scripts), found
+
+
+def _create_desktop_shortcut():
+    """Desktop shortcut to ghidraRun.bat.  Never fatal."""
+    target = GHIDRA_DIR / "ghidraRun.bat"
+    if not target.is_file():
+        return
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ghidra (Bethesda).lnk'; "
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($link); "
+        "$s.TargetPath = $env:BGS_TARGET; "
+        "$s.WorkingDirectory = $env:BGS_WORKDIR; "
+        "if (Test-Path -LiteralPath $env:BGS_ICON) { $s.IconLocation = $env:BGS_ICON }; "
+        "$s.Save()")
+    env = dict(os.environ, BGS_TARGET=str(target), BGS_WORKDIR=str(GHIDRA_DIR),
+               BGS_ICON=str(GHIDRA_DIR / "support" / "ghidra.ico"))
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                       env=env, check=True, capture_output=True, timeout=60)
+        print("  Desktop shortcut: Ghidra (Bethesda)")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"  WARNING: could not create the desktop shortcut: {e}")
+
+
+def _finish_import(rc):
+    """Bookkeeping after a headless import."""
+    if rc == 0:
+        sf_shift_check()
+        _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
+    if _project_exists():
+        _create_desktop_shortcut()
+
+
+def process_titles(selected):
+    """Copy, generate and import the given (title, installed exe) pairs."""
+    for title, installed in selected:
+        if installed:
+            try:
+                titles.import_installed(title, installed)
+            except OSError as e:
+                print(f"  WARNING: could not copy {title.label}: {e}")
+
+    # One generator per game; a failure only drops that game.
+    generated = set()
+    for game in dict.fromkeys(title.game for title, _ in selected):
+        try:
+            generate_scripts({game})
+            generated.add(game)
+        except (Exception, SystemExit) as e:
+            print(f"  WARNING: could not generate the {game} scripts: {e}")
+
+    targets = [f"{title.game}/{folder}" for title, _ in selected if title.game in generated
+               for folder in titles.present_folders(title)]
+    if not targets:
+        print("  Nothing to import.")
+        return 1
+    rc = run_headless(*targets)
+    _finish_import(rc)
+    complete = len(generated) == len({title.game for title, _ in selected})
+    return rc if complete else 1
+
+
+def download_sources(found):
+    """The "none" answer: fetch what processing would need, process nothing."""
+    _header("Downloading Prerequisites")
+    try:
+        titles.fetch_sources({title.game for title, _ in found})
+        print("  Done.")
+    except (Exception, KeyboardInterrupt) as e:
+        print(f"  WARNING: download did not finish: {e!r}")
+
+
+def _nothing_found():
+    print("\n  No supported game was found. Run the game's launcher once, or put its")
+    print("  executable in the matching folder under exes/.")
+
+
+def full_rebuild():
+    """Delete the Ghidra project and build it again."""
+    found = titles.detect()
+    if not found:
+        _nothing_found()
+        return 1
+    selected = titles.choose(found)
+    if not selected:
+        download_sources(found)
+        return 0
+    if _project_exists() and sys.stdin.isatty():
+        print("\n  This deletes the Ghidra project, including any manual edits in it.")
+        if input("  Continue? (y/N) > ").strip().lower() != "y":
+            print("  Cancelled.")
+            return 0
+    clean_project()
+    return process_titles(selected)
+
+
+def _first_run():
+    """No Ghidra project yet: process the games that can be found."""
+    if _project_exists():
+        return
+    try:
+        found = titles.detect()
+        if not found:
+            _nothing_found()
+            return
+        selected = titles.choose(found)
+        if not selected:
+            download_sources(found)
+            return
+        print("\n  First run: processing " + ", ".join(t.label for t, _ in selected) + ".")
+        process_titles(selected)
+    except (Exception, KeyboardInterrupt) as e:
+        print(f"  WARNING: automatic processing did not finish: {e!r}")
+
+
 # =====================================================================
 #  Menu
 # =====================================================================
 
 MENU_ITEMS = [
-    ("1", "Install prerequisites (Python packages, Ghidra, Clang, Steamless)"),
-    ("2", "Update CommonLib submodules to latest"),
-    ("3", "Process a specific version (per-version menu)"),
-    ("4", "Generate import scripts (all detected versions)"),
-    ("5", "Run headless Ghidra import"),
-    ("6", "Open Ghidra"),
-    ("7", "Full rebuild (generate + import all)"),
-    ("8", "Clean Ghidra project (start fresh)"),
-    ("9", "Enrich an existing Ghidra project (RTTI vtable pipeline)"),
+    ("1", "Update CommonLib sources to latest"),
+    ("2", "Process a specific game"),
+    ("3", "Generate import scripts (all detected versions)"),
+    ("4", "Run headless Ghidra import"),
+    ("5", "Full rebuild (fresh project, generate + import)"),
+    ("6", "Enrich an existing Ghidra project (RTTI vtable pipeline)"),
     ("q", "Quit"),
 ]
-
 
 # =====================================================================
 #  Ghidra project discovery + RTTI vtable enrichment menu
@@ -886,20 +719,16 @@ def _infer_commonlib_script(program_name):
         return 'CommonLibImport_F4_VR.py'
     if 'falloutnv' in n:
         return 'CommonLibImport_FNV.py'
-    if 'skyrimae' in n and 'gog' in n:
-        # GOG builds have different RVAs than Steam 1.6.1170 -- use the
-        # relib-re-keyed variant (1.6.1179 is the current GOG release).
-        return 'CommonLibImport_AE_GOG_1_6_1179.py'
-    if 'skyrimae' in n:
-        return 'CommonLibImport_AE.py'
-    if 'skyrimse' in n:
-        # Bethesda names both SE and AE binaries SkyrimSE.exe; disambiguate
-        # by embedded version tag, defaulting to AE (current Steam build).
-        if '1_5_97' in n or '1.5.97' in n:
-            return 'CommonLibImport_SE.py'
-        return 'CommonLibImport_AE.py'
     if 'skyrimvr' in n:
         return 'CommonLibImport_VR.py'
+    if 'skyrim' in n and 'gog' in n:
+        # Built by: parse_commonlib_types.py --runtime v1.6=1.6.1179
+        return 'CommonLibImport_v1_6_1179.py'
+    if 'skyrim' in n:
+        # The name must carry the version (e.g. SkyrimSE_1_6_1170.exe or
+        # skyrim/v1.6/...); guessing would apply offsets for the wrong build.
+        m = re.search(r'(?<![0-9])(?:v)?1[._]([567])(?![0-9])', n)
+        return 'CommonLibImport_v1_{}.py'.format(m.group(1)) if m else None
     if 'fallout4' in n:
         # Disambiguate by version tag embedded in the name.
         if '1_11_221' in n or '1.11.221' in n or '_221' in n or n.endswith('221.exe'):
@@ -920,12 +749,13 @@ def _infer_commonlib_script(program_name):
 # (applier_basename, [extra args]); the unified F4 applier accepts
 # ``--version`` so all five F4 variants share one entry point.
 _COMMONLIB_APPLY_SCRIPTS = {
-    'CommonLibImport_SE.py':     ('apply_skyrim_to_user_project.py', ['--version', 'se']),
-    'CommonLibImport_AE.py':     ('apply_skyrim_to_user_project.py', ['--version', 'ae']),
-    'CommonLibImport_AE_GOG_1_6_1179.py':
+    'CommonLibImport_v1_5.py':   ('apply_skyrim_to_user_project.py', ['--version', 'v1.5']),
+    'CommonLibImport_v1_6.py':   ('apply_skyrim_to_user_project.py', ['--version', 'v1.6']),
+    'CommonLibImport_v1_7.py':   ('apply_skyrim_to_user_project.py', ['--version', 'v1.7']),
+    'CommonLibImport_v1_6_1179.py':
         ('apply_skyrim_to_user_project.py',
-         ['--version', 'ae', '--script',
-          str(GHIDRA_SCRIPTS_DIR / 'CommonLibImport_AE_GOG_1_6_1179.py')]),
+         ['--version', 'v1.6', '--script',
+          str(GHIDRA_SCRIPTS_DIR / 'CommonLibImport_v1_6_1179.py')]),
     'CommonLibImport_VR.py':     ('apply_skyrim_to_user_project.py', ['--version', 'vr']),
     'CommonLibImport_F4_OG.py':  ('apply_f4_to_user_project.py',  ['--version', 'og']),
     'CommonLibImport_F4_NG.py':  ('apply_f4_to_user_project.py',  ['--version', 'ng']),
@@ -945,8 +775,7 @@ def _offer_commonlib_apply(pdir, pname, program_path):
     this version (e.g. F4 OG/NG/AE/VR -- those still go through menu 5's
     headless import path against the in-repo project).
     """
-    program_name = Path(program_path).name
-    suggested = _infer_commonlib_script(program_name)
+    suggested = _infer_commonlib_script(program_path)
     if not suggested:
         return
     import_script = GHIDRA_SCRIPTS_DIR / suggested
@@ -1016,7 +845,7 @@ def _offer_vtable_reconciler(pdir, pname, program_path):
 
     # Pick the import script whose VTABLES should be the source of truth.
     program_name = Path(program_path).name
-    suggested = _infer_commonlib_script(program_name)
+    suggested = _infer_commonlib_script(program_path)
 
     print()
     print("  Available CommonLibImport scripts:")
@@ -1070,72 +899,43 @@ def _show_menu():
 
 
 def _version_submenu():
-    """Per-version action menu.  Lets the user pick one version from the
-    catalog and process it end-to-end (generate import script + headless
-    Ghidra import).  Useful when only one game/version exe is on disk and
-    the user wants to process just that one.
-    """
+    """Pick one game and process it end to end."""
     while True:
         print()
         print("-" * 60)
-        print("  Process a specific version")
+        print("  Process a specific game")
         print("-" * 60)
-        print(f"  {'#':<3} {'version':<25} {'exe':<5} {'script':<7} src")
-        for i, entry in enumerate(VERSION_CATALOG, 1):
-            _, game, label, subdir, script_name, source = entry
-            exe_ok, script_ok, _ = _version_status(entry)
-            exe_mark    = "✓" if exe_ok else "·"
-            script_mark = "✓" if script_ok else "·"
-            src_mark    = "+ fork" if source == "fork" else "upstream"
-            print(f"  {i:<3} {label:<25} {exe_mark:<5} {script_mark:<7} {src_mark}")
-        print(f"  a   Process all versions whose exe is present")
-        print(f"  b   Back to main menu")
+        print(f"  {'#':<3} {'game':<25} {'exe':<5} {'script':<7}")
+        for i, title in enumerate(titles.TITLES, 1):
+            exe_ok, script_ok, _ = _title_status(title)
+            print(f"  {i:<3} {title.label:<25} {'✓' if exe_ok else '·':<5} "
+                  f"{'✓' if script_ok else '·':<7}")
+        print("  b   Back to main menu")
         print("-" * 60)
 
         try:
-            choice = input("\n  version > ").strip().lower()
+            choice = input("\n  game > ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print()
             return
 
         if choice == "b":
             return
-        if choice == "a":
-            present = {entry[1] for entry in VERSION_CATALOG
-                       if _version_status(entry)[0]}
-            if not present:
-                print("  No executables present in exes/ — nothing to process.")
-                continue
-            generate_scripts(present)
-            rc = run_headless()
-            if rc == 0:
-                sf_shift_check()
-                _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
-            return
-        if not choice.isdigit() or not (1 <= int(choice) <= len(VERSION_CATALOG)):
+        if not choice.isdecimal() or not (1 <= int(choice) <= len(titles.TITLES)):
             print("  Invalid choice.")
             continue
-
-        entry = VERSION_CATALOG[int(choice) - 1]
-        _, game, label, subdir, script_name, source = entry
-        exe_ok, script_ok, exe_path = _version_status(entry)
-        if not exe_ok:
-            print(f"  {label}: exe not found at exes/{subdir}/")
-            print(f"  Drop a Starfield/Skyrim/Fallout4 .exe in that subdir, then retry.")
+        title = titles.TITLES[int(choice) - 1]
+        installed = dict(titles.detect()).get(title)
+        if not installed and not titles.present_folders(title):
+            print(f"  {title.label} was not found. Put {title.exe} in one of: "
+                  + ", ".join(f"exes/{title.game}/{f}" for f in title.folders))
             continue
-        print(f"  Processing {label} ...")
-        # Parsers operate at the game level, not per-runtime, so all versions
-        # of a game get regenerated together.  That's still cheap.
-        generate_scripts({game})
-        rc = run_headless()
-        if rc == 0:
-            if game == "starfield":
-                sf_shift_check()
-            _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
+        process_titles([(title, installed)])
         return
 
 
 def _run_menu():
+    _first_run()
     _print_status()
     _show_menu()
 
@@ -1149,35 +949,16 @@ def _run_menu():
         if choice == "q":
             break
         elif choice == "1":
-            check_prerequisites()
-            setup_ghidra()
-            setup_steamless()
-            _ensure_clang()
-        elif choice == "2":
             update_submodules()
-        elif choice == "3":
+        elif choice == "2":
             _version_submenu()
+        elif choice == "3":
+            generate_scripts(_discover_games())
         elif choice == "4":
-            games = _discover_games()
-            generate_scripts(games)
+            _finish_import(run_headless())
         elif choice == "5":
-            rc = run_headless()
-            if rc == 0:
-                sf_shift_check()
-                _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
+            full_rebuild()
         elif choice == "6":
-            launch_ghidra()
-            break
-        elif choice == "7":
-            games = _discover_games()
-            generate_scripts(games)
-            rc = run_headless()
-            if rc == 0:
-                sf_shift_check()
-                _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
-        elif choice == "8":
-            clean_project()
-        elif choice == "9":
             _enrich_menu()
         else:
             print("  Invalid choice.")
@@ -1194,36 +975,23 @@ def _run_menu():
 def _cmd_setup():
     check_prerequisites()
     update_submodules()
-    setup_ghidra()
-    setup_steamless()
 
 
 def _cmd_build():
-    games = _discover_games()
-    if not games:
-        print("No executables found.")
+    found = titles.detect()
+    if not found:
+        _nothing_found()
         sys.exit(1)
-    generate_scripts(games)
-    rc = run_headless()
-    if rc == 0:
-        sf_shift_check()
-        _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
-    sys.exit(rc)
+    selected = titles.choose(found)
+    if not selected:
+        download_sources(found)
+        sys.exit(0)
+    sys.exit(process_titles(selected))
 
 
 def _cmd_all():
     _cmd_setup()
-    games = _discover_games()
-    if not games:
-        print("No executables found.")
-        sys.exit(1)
-    generate_scripts(games)
-    rc = run_headless()
-    if rc == 0:
-        sf_shift_check()
-        _save_state(_get_submodule_hashes(), _get_exe_fingerprints())
-    launch_ghidra()
-    sys.exit(rc)
+    _cmd_build()
 
 
 def _enable_log_tee():
@@ -1268,6 +1036,12 @@ def _enable_log_tee():
 
 
 def main():
+    # Creates .venv on first run and re-executes inside it.  Must precede the
+    # log tee so the child process owns the log.
+    try:
+        toolchain.bootstrap(str(Path(__file__).resolve()), sys.argv[1:])
+    except (toolchain.ToolchainError, OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"ERROR: {e}")
     _enable_log_tee()
     args = sys.argv[1:]
     if not args:

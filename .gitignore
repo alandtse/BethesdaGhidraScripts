@@ -3,6 +3,10 @@
 __pycache__
 /ghidraprojects
 /tools
+/.venv*/
+/.commonlib_state.json
+# Second powerof3/CommonLibSSE checkout (branch dev-1.6.1170), fetched by the scripts
+/extern/CommonLibSSE-v1.6/
 /bsim/
 .last_run_state
 .last_*.log

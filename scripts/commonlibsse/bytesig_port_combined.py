@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Byte-signature port for Skyrim binaries in a combined Ghidra project
--- mirrors scripts/commonlibf4/bytesig_port_combined.py for SE/AE/VR.
+-- mirrors scripts/commonlibf4/bytesig_port_combined.py for v1.5/v1.6/v1.7/VR.
 
 Uses SkyrimSE.pdb as the source name pool by default (~94k publics
-demangled by llvm-pdbutil) and ports matching names into AE / VR
-programs imported alongside SE in the same Ghidra project (typically
+demangled by llvm-pdbutil) and ports matching names into v1.6 / v1.7 / VR
+programs imported alongside v1.5 in the same Ghidra project (typically
 ``C:/GhidraProjects/Combined.gpr``).  Renames functions in place so
 no separate apply pass is needed.
 
@@ -14,14 +14,13 @@ by value and stays all zeros -- see the F4 sister script).
 Usage:
   python scripts/commonlibsse/bytesig_port_combined.py
        [--project-dir C:/GhidraProjects --project-name Combined]
-       [--source se] [--targets ae vr]
+       [--source v1.5] [--targets v1.6 v1.7 vr]
 """
 from __future__ import annotations
 
 import argparse
 import ast
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -34,20 +33,21 @@ PDB_PUBLICS  = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "skyrimse_pdb_pu
 sys.path.insert(0, str(REPO_DIR / "scripts" / "core"))
 from bytesig_port import build_prefix_index, port_symbols  # noqa: E402
 from plans.pdb_publics import load_bytesig_publics  # noqa: E402
+import toolchain  # noqa: E402
 
 
 # Version → (CommonLibImport filename, [path-substring hints used to find
 # the binary inside a combined project]).  Order each list specific-to-generic.
 VERSIONS = {
-    'se':  ('CommonLibImport_SE.py',  ['skyrimse_1_5_97', '1_5_97', '1.5.97',
-                                        'skyrimse', '_se_', '_se.']),
-    'ae':  ('CommonLibImport_AE.py',  ['skyrimae_1_6_1170', '1_6_1170', '1.6.1170',
-                                        'gog edition', 'skyrimae', '_ae_', '_ae.']),
-    'vr':  ('CommonLibImport_VR.py',  ['skyrimvr_1_4_15', '1_4_15', '1.4.15',
+    'v1.5': ('CommonLibImport_v1_5.py', ['v1.5', '1_5_', '1.5.']),
+    'v1.6': ('CommonLibImport_v1_6.py', ['v1.6', '1_6_', '1.6.', 'gog edition']),
+    'v1.7': ('CommonLibImport_v1_7.py', ['v1.7', '1_7_', '1.7.']),
+    'vr':   ('CommonLibImport_VR.py',  ['skyrimvr_1_4_15', '1_4_15', '1.4.15',
                                         'skyrimvr', 'skyrim_vr', '_vr_', '_vr.']),
 }
 
-VERSION_TO_RVA_KEY = {'se': 's', 'ae': 'a', 'vr': 'v'}
+# Every generated Skyrim script carries a single offset per symbol.
+RVA_KEY = 'off'
 
 _JSON_LOADS_RE = re.compile(r"^_json(?:_sym)?\.loads\((.+)\)$")
 
@@ -67,7 +67,7 @@ def _read_symbols_from_script(version: str) -> dict[str, int]:
     if wrap is not None:
         val = ast.literal_eval(wrap.group(1))
     syms = json.loads(val)
-    rva_key = VERSION_TO_RVA_KEY[version]
+    rva_key = RVA_KEY
     out: dict[str, int] = {}
     for s in syms:
         if s.get('t') != 'func':
@@ -189,12 +189,12 @@ def _merge_into_target_script(target: str, ported: list[tuple[str, int]],
                                 src_tag: str) -> int:
     """Merge (name, target_rva) entries into CommonLibImport_<TARGET>.py's
     SYMBOLS array.  Mirrors commonlibf4/run_bytesig_port._merge_into_script
-    but with the Skyrim ``s``/``a``/``v`` RVA keys.
+    but with the Skyrim ``off`` RVA key.
 
     Tolerates either raw-JSON or _json_sym.loads-wrapped SYMBOLS literal.
     Re-emits the wrapped form so JSON booleans round-trip safely.
     """
-    rva_key = VERSION_TO_RVA_KEY[target]
+    rva_key = RVA_KEY
     script_name = VERSIONS[target][0]
     p = GENERATED / script_name
     if not p.is_file():
@@ -243,7 +243,12 @@ def _merge_into_target_script(target: str, ported: list[tuple[str, int]],
     # would have to be repeated to get the names back).  Union-merged
     # with any existing rows (first-win by RVA) so multiple port passes
     # accumulate rather than clobber.
-    refs_csv = REPO_DIR / "scripts" / "commonlibsse" / "refs" / f"bytesig_ported_{target}.csv"
+    build = re.search(r"^EXPECTED_RUNTIME = \((\d+), (\d+), (\d+)\)", content, re.M)
+    if build is None:
+        print(f"  {script_name}: no EXPECTED_RUNTIME; names not persisted to refs/")
+        return augmented + added
+    refs_csv = (REPO_DIR / "scripts" / "commonlibsse" / "refs"
+                / f"bytesig_ported_{target}_{'.'.join(build.groups())}.csv")
     _persist_ported_csv(refs_csv, ported, src_tag)
     return augmented + added
 
@@ -311,18 +316,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--project-dir',  default="C:/GhidraProjects")
     ap.add_argument('--project-name', default="Combined")
-    ap.add_argument('--source', default='se', choices=sorted(VERSIONS),
-                    help="Source variant (default 'se' -- PDB-rich)")
-    ap.add_argument('--targets', nargs='+', default=['ae', 'vr'],
+    ap.add_argument('--source', default='v1.5', choices=sorted(VERSIONS),
+                    help="Source runtime (default 'v1.5' -- PDB-rich)")
+    ap.add_argument('--targets', nargs='+', default=['v1.6', 'vr'],
                     choices=sorted(VERSIONS),
-                    help="Target variants (default: ae, vr)")
+                    help="Target runtimes (default: v1.6, vr)")
     ap.add_argument('--source-path', default=None,
                     help="Exact source program path in the project "
                          "(overrides version-hint disambiguation)")
     ap.add_argument('--target-paths', nargs='+', default=None,
                     metavar='VER=PATH',
                     help="Exact target program path(s) keyed by version, e.g. "
-                         "ae=/Skyrim/SkyrimAE_1_6_1170.exe (use to skip "
+                         "v1.6=/Skyrim/SkyrimAE_1_6_1170.exe (use to skip "
                          "version-hint disambiguation when multiple binaries "
                          "match -- typical with Steam + GOG)")
     ap.add_argument('--write-back-script', action='store_true',
@@ -333,6 +338,7 @@ def main():
                     help="Skip the in-Ghidra rename pass (useful with "
                          "--write-back-script when names are already applied)")
     args = ap.parse_args()
+    toolchain.require(clang=False)
 
     if args.source in args.targets:
         args.targets = [t for t in args.targets if t != args.source]
@@ -352,8 +358,8 @@ def main():
 
     src_names = _read_symbols_from_script(args.source)
     print(f"Source: Skyrim {args.source.upper()}")
-    print(f"  CommonLibImport_{args.source.upper()}.py SYMBOLS: {len(src_names):,}")
-    if args.source == 'se':
+    print(f"  {VERSIONS[args.source][0]} SYMBOLS: {len(src_names):,}")
+    if args.source == 'v1.5':
         pdb = _read_se_pdb_publics()
         new_pdb = sum(1 for n in pdb if n not in src_names)
         for n, r in pdb.items():
@@ -361,7 +367,6 @@ def main():
         print(f"  + SkyrimSE.pdb publics: {len(pdb):,} ({new_pdb} new)")
     print(f"  Source name pool: {len(src_names):,} unique")
 
-    os.environ.setdefault("GHIDRA_INSTALL_DIR", str(GHIDRA_DIR))
     import pyghidra
     pyghidra.start(install_dir=GHIDRA_DIR)
     from ghidra.util.task import ConsoleTaskMonitor

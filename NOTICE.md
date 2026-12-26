@@ -41,15 +41,24 @@ THE SOFTWARE.
 
 ## Bundled third-party components
 
-### CommonLibSSE (`extern/CommonLibSSE/`)
+### CommonLibSSE (`extern/CommonLibSSE/`, `extern/CommonLibSSE-v1.6/`)
 
-- Upstream: <https://github.com/powerof3/CommonLibSSE>
-- License: **MIT**
-- Copyright (c) 2018 Ryan-rsm-McKenzie
-- See `extern/CommonLibSSE/LICENSE` for the full text.
+- Upstream: <https://github.com/powerof3/CommonLibSSE> (branches `dev` and
+  `dev-1.6.1170`)
+- License: **GPL-3.0 with Modding Exception + GPL-3.0 Linking Exception**
+- See `COPYING.txt` and `EXCEPTIONS.md` in each checkout.
+- Each checkout includes `lib/commonlib-shared/`
+  (<https://github.com/libxse/commonlib-shared>), GPL-3.0 with exceptions; see
+  its `LICENSE` and `EXCEPTIONS`.
 
 Used by `scripts/commonlibsse/parse_commonlib_types.py` to extract type
-definitions and address-library symbols for Skyrim SE/AE/VR import scripts.
+definitions and address-library symbols for Skyrim v1.5/v1.6/v1.7/VR import
+scripts.
+
+The generated `ghidrascripts/CommonLibImport_v*.py` and
+`CommonLibImport_VR.py` files contain material derived from CommonLibSSE. If
+you redistribute them, do so under GPL-3.0 (with the same exceptions) and
+keep the notice at the top of each file.
 
 ### CommonLibF4 (`extern/CommonLibF4/`)
 
@@ -133,13 +142,17 @@ data, please open an issue on
 
 ## Tooling that the pipeline downloads at runtime
 
-`run.py`'s "Install prerequisites" step downloads:
+The first run of `run.py` downloads the versions pinned in
+`toolchain.lock.json`:
 
 - **Ghidra** (Apache 2.0) — <https://github.com/NationalSecurityAgency/ghidra>
 - **LLVM/Clang** (Apache 2.0 with LLVM Exception) — <https://github.com/llvm/llvm-project>
 - **Steamless** (MIT) — <https://github.com/atom0s/Steamless>
-- **JDK 21** (GPL v2 with Classpath Exception, when using OpenJDK
-  distributions) — installed by the user manually if not present.
+- **Eclipse Temurin JDK 25** (GPL v2 with Classpath Exception) —
+  <https://github.com/adoptium/temurin25-binaries>
+
+and installs the packages in `requirements.lock` (plus Ghidra's bundled
+PyGhidra) into `.venv`.
 
 These are fetched into local working directories (`tools/`,
 `C:\Development\LLVM\`, etc.) and are not redistributed in the source

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build a Skyrim VR vtable shift map by comparing Skyrim AE (reference)
+"""Build a Skyrim VR vtable shift map by comparing Skyrim 1.6 (reference)
 and Skyrim VR (target) vtables in Combined.gpr.
 
-Output: scripts/commonlibsse/refs/shift_svr.json
+Output: scripts/commonlibsse/refs/shift_vr.json
 
 Pipeline:
   1. Open Combined.gpr.
-  2. For Skyrim AE and Skyrim VR programs, RTTI-scan each binary to find
+  2. For Skyrim 1.6 and Skyrim VR programs, RTTI-scan each binary to find
      every vtable + its class name (the MSVC CompleteObjectLocator chain
      is the same trick we used for Starfield).  This is binary-driven so
      it covers EVERY class in the engine, not just the ones CommonLibSSE
@@ -14,16 +14,16 @@ Pipeline:
   3. For each vtable, walk consecutive 8-byte slots until termination
      (zero, non-.text, or next-known-vtable).  Record
      (class_name, slot_index, function_name_at_slot).
-  4. Cross-version match per class: for each AE slot whose function has
+  4. Cross-version match per class: for each 1.6 slot whose function has
      a non-FUN_ name, look up the same function name in the VR class's
      slots.  If it lives at a different slot index, record the shift.
   5. Aggregate to a vtable_matcher-compatible JSON file:
         {
-          "reference": "ae",
-          "target":    "svr",
+          "reference": "v1.6",
+          "target":    "vr",
           "classes": {
             "<ClassName>": {
-              "ref_to_target": { "0x<ae_slot>": "0x<vr_slot>", ... },
+              "ref_to_target": { "0x<v16_slot>": "0x<vr_slot>", ... },
               "unmatched_ref_slots": [...],
               "target_only_slots": [...],
               "notes": [...]
@@ -53,11 +53,11 @@ from engine.demangle import demangle_class  # noqa: E402
 
 PROJECT_DIR  = "C:/GhidraProjects"
 PROJECT_NAME = "Combined"
-AE_PATH      = "/Skyrim/SkyrimAE_1_6_1170.exe"
+V16_PATH      = "/Skyrim/SkyrimAE_1_6_1170.exe"
 VR_PATH      = "/Skyrim/SkyrimVR_1_4_15.exe"
 
-OUT_SHIFT    = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "shift_svr.json"
-OUT_DUMP_AE  = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "skyrim_ae_vtables.json"
+OUT_SHIFT    = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "shift_vr.json"
+OUT_DUMP_V16  = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "skyrim_v1.6_vtables.json"
 OUT_DUMP_VR  = REPO_DIR / "scripts" / "commonlibsse" / "refs" / "skyrim_vr_vtables.json"
 
 DEFAULT_MAX_SLOTS = 1000
@@ -66,7 +66,7 @@ NOISE_PREFIXES = ("FUN_", "thunk_FUN_", "sub_")
 
 # In Combined.gpr's Skyrim VR program, many named functions have a
 # trailing _<address> suffix appended (e.g., "Actor::Move_14062F480").
-# Strip those before comparing to AE.
+# Strip those before comparing to 1.6.
 import re
 _VA_SUFFIX_RE = re.compile(r"_(0x)?1[0-9a-fA-F]{8}$")
 _FUNC_SLOT_RE = re.compile(r"^Func[0-9]+_[0-9a-fA-F]+$")
@@ -88,7 +88,7 @@ def is_named(leaf):
 
 def normalize_name(full_name):
     """Strip Ghidra address suffixes so VR's 'Actor::Move_140XXXX' matches
-    AE's 'Actor::Move'."""
+    1.6's 'Actor::Move'."""
     if not full_name:
         return None
     parts = full_name.split("::")
@@ -325,19 +325,19 @@ def dump_program_vtables(program):
     return dict(out)
 
 
-def build_shift_map(ae_dump, vr_dump):
+def build_shift_map(v16_dump, vr_dump):
     """Return a vtable_matcher-style shift map.
 
     Match strategy per class:
       1. Build (normalized_name -> [slots]) dicts for both versions.
-      2. For each named AE slot, look up the same normalized name in VR
+      2. For each named 1.6 slot, look up the same normalized name in VR
          and pick the closest slot by distance.
-      3. Anything in AE not found in VR -> unmatched_ref_slots.
+      3. Anything in 1.6 not found in VR -> unmatched_ref_slots.
       4. Anything in VR not consumed by a match -> target_only_slots
          (those are the candidate "VR inserted a new vfunc here" cases).
     """
     classes = {}
-    for cls, ae_slots in ae_dump.items():
+    for cls, v16_slots in v16_dump.items():
         if cls not in vr_dump:
             continue
         vr_slots = vr_dump[cls]
@@ -355,7 +355,7 @@ def build_shift_map(ae_dump, vr_dump):
         ref_to_target = {}
         unmatched = []
         used_vr_slots = set()
-        for s_ae, n_ae in sorted(ae_slots.items()):
+        for s_ae, n_ae in sorted(v16_slots.items()):
             if n_ae is None:
                 continue
             leaf = n_ae.split("::")[-1]
@@ -374,9 +374,9 @@ def build_shift_map(ae_dump, vr_dump):
             ref_to_target[s_ae] = s_vr
             used_vr_slots.add(s_vr)
 
-        # target_only: VR-named slots not consumed by an AE match,
-        # and not corresponding to any AE-named slot at the same index.
-        ae_named_slots = {s for s, n in ae_slots.items()
+        # target_only: VR-named slots not consumed by an 1.6 match,
+        # and not corresponding to any 1.6-named slot at the same index.
+        v16_named_slots = {s for s, n in v16_slots.items()
                           if n is not None and is_named(n.split("::")[-1])}
         target_only = []
         for s_vr, n_vr in sorted(vr_slots.items()):
@@ -387,7 +387,7 @@ def build_shift_map(ae_dump, vr_dump):
                 continue
             if s_vr in used_vr_slots:
                 continue
-            if s_vr in ae_named_slots:
+            if s_vr in v16_named_slots:
                 continue
             target_only.append((s_vr, n_vr))
 
@@ -402,7 +402,7 @@ def build_shift_map(ae_dump, vr_dump):
             ],
             "notes": [],
         }
-    return {"reference": "ae", "target": "svr", "classes": classes}
+    return {"reference": "v1.6", "target": "vr", "classes": classes}
 
 
 def main():
@@ -411,16 +411,16 @@ def main():
     # Cache hit: if both vtable dumps already exist, skip the (slow)
     # Ghidra phase and re-run only the offline matcher.  Pass --redump
     # to force the Ghidra phase.
-    have_cache = OUT_DUMP_AE.is_file() and OUT_DUMP_VR.is_file()
+    have_cache = OUT_DUMP_V16.is_file() and OUT_DUMP_VR.is_file()
     if have_cache and "--redump" not in sys.argv:
-        print(f"Using cached dumps from {OUT_DUMP_AE.parent}")
-        with open(OUT_DUMP_AE, encoding="utf-8") as f:
+        print(f"Using cached dumps from {OUT_DUMP_V16.parent}")
+        with open(OUT_DUMP_V16, encoding="utf-8") as f:
             raw = json.load(f)
-            ae_dump = {k: {int(s): n for s, n in v.items()} for k, v in raw.items()}
+            v16_dump = {k: {int(s): n for s, n in v.items()} for k, v in raw.items()}
         with open(OUT_DUMP_VR, encoding="utf-8") as f:
             raw = json.load(f)
             vr_dump = {k: {int(s): n for s, n in v.items()} for k, v in raw.items()}
-        _emit_shift(ae_dump, vr_dump)
+        _emit_shift(v16_dump, vr_dump)
         return
 
     os.environ.setdefault("GHIDRA_INSTALL_DIR", str(GHIDRA_DIR))
@@ -433,20 +433,20 @@ def main():
 
     print("Opening Combined.gpr ...")
     with pyghidra.open_project(PROJECT_DIR, PROJECT_NAME, create=False) as project:
-        ae_df = project.getProjectData().getFile(AE_PATH)
+        v16_df = project.getProjectData().getFile(V16_PATH)
         vr_df = project.getProjectData().getFile(VR_PATH)
-        if ae_df is None or vr_df is None:
-            print(f"  ERROR: missing programs (ae={ae_df}, vr={vr_df})")
+        if v16_df is None or vr_df is None:
+            print(f"  ERROR: missing programs (ae={v16_df}, vr={vr_df})")
             sys.exit(2)
 
         consumer = java.lang.Object()
-        ae_prog = ae_df.getDomainObject(consumer, False, False, monitor)
+        v16_prog = v16_df.getDomainObject(consumer, False, False, monitor)
         try:
-            print("\n--- Dumping Skyrim AE vtables ---")
-            ae_dump = dump_program_vtables(ae_prog)
-            print(f"  classes with named slots: {sum(1 for v in ae_dump.values() if any(n for n in v.values()))}")
+            print("\n--- Dumping Skyrim 1.6 vtables ---")
+            v16_dump = dump_program_vtables(v16_prog)
+            print(f"  classes with named slots: {sum(1 for v in v16_dump.values() if any(n for n in v.values()))}")
         finally:
-            ae_prog.release(consumer)
+            v16_prog.release(consumer)
 
         vr_prog = vr_df.getDomainObject(consumer, False, False, monitor)
         try:
@@ -457,19 +457,19 @@ def main():
             vr_prog.release(consumer)
 
     # Persist intermediate dumps for debugging / re-runs
-    with open(OUT_DUMP_AE, "w", encoding="utf-8") as f:
-        json.dump({k: {str(s): n for s, n in v.items()} for k, v in ae_dump.items()},
+    with open(OUT_DUMP_V16, "w", encoding="utf-8") as f:
+        json.dump({k: {str(s): n for s, n in v.items()} for k, v in v16_dump.items()},
                   f, indent=2)
     with open(OUT_DUMP_VR, "w", encoding="utf-8") as f:
         json.dump({k: {str(s): n for s, n in v.items()} for k, v in vr_dump.items()},
                   f, indent=2)
 
-    _emit_shift(ae_dump, vr_dump)
+    _emit_shift(v16_dump, vr_dump)
 
 
-def _emit_shift(ae_dump, vr_dump):
+def _emit_shift(v16_dump, vr_dump):
     print("\n--- Building shift map ---")
-    shift = build_shift_map(ae_dump, vr_dump)
+    shift = build_shift_map(v16_dump, vr_dump)
 
     with open(OUT_SHIFT, "w", encoding="utf-8") as f:
         json.dump(shift, f, indent=2)
@@ -485,14 +485,14 @@ def _emit_shift(ae_dump, vr_dump):
     print(f"Classes in shift map:        {total_classes}")
     print(f"  with non-zero shift:       {n_shifted}")
     print(f"  total slot matches:        {n_matched}")
-    print(f"  AE-only (unmatched):       {n_unmatched}")
+    print(f"  1.6-only (unmatched):       {n_unmatched}")
     print(f"  VR-only (target_only):     {n_target_only}")
     print(f"Wrote {OUT_SHIFT}")
 
 
 # ---------- helpers for on-disk exe lookup ----------
 EXPECTED_DISK_LOCATIONS = [
-    REPO_DIR / "exes" / "skyrim" / "ae" / "SkyrimSE.exe",
+    REPO_DIR / "exes" / "skyrim" / "v1.6" / "SkyrimSE.exe",
     REPO_DIR / "exes" / "skyrim" / "vr" / "SkyrimVR.exe",
     Path(r"C:/Games/Skyrim Special Edition/SkyrimSE.exe"),
     Path(r"C:/Games/SkyrimVR/SkyrimVR.exe"),

@@ -5,6 +5,9 @@ signatures, and address-library symbols into Ghidra for Bethesda game binaries.
 
 ## Quick start
 
+Runs on **Windows 11 (x64)** only. Install the Visual Studio Build Tools with the
+"Desktop development with C++" workload first (see Requirements).
+
 1. Clone the repo:
 
 ```bash
@@ -12,25 +15,30 @@ git clone https://github.com/1001Bits/BethesdaGhidraScripts.git
 cd BethesdaGhidraScripts
 ```
 
-2. Drop your game executables into the matching folders (any combination):
+2. Installed games need no copying. They are found through the registry, and on
+   the first run (no Ghidra project yet) they are processed automatically. With
+   several installed you are asked which: numbers such as `1,3`, `all`, or
+   `none` (only download what is needed). For other versions, drop the
+   executables into the matching folders:
 
 ```
-exes/skyrim/se/SkyrimSE.exe       Skyrim SE    (1.5.97)
-exes/skyrim/ae/SkyrimSE.exe       Skyrim AE    (1.6.1170+)
+exes/skyrim/v1.5/SkyrimSE.exe     Skyrim 1.5.x
+exes/skyrim/v1.6/SkyrimSE.exe     Skyrim 1.6.x (Steam or GOG)
+exes/skyrim/v1.7/SkyrimSE.exe     Skyrim 1.7.x
 exes/skyrim/vr/SkyrimVR.exe       Skyrim VR    (1.4.15)
 exes/f4/og/Fallout4.exe           Fallout 4 OG (1.10.163) — types only
 exes/f4/ng/Fallout4.exe           Fallout 4 NG (1.10.984)
 exes/f4/ae/Fallout4.exe           Fallout 4 AE (1.11.191)
 exes/f4/221/Fallout4.exe          Fallout 4 AE (1.11.221)
 exes/f4/vr/Fallout4VR.exe         Fallout 4 VR (1.2.72)   — types only
-exes/starfield/sf/Starfield.exe   Starfield    (1.16.236 / 1.16.242 / 1.16.244) — labels + vtables
+exes/starfield/sf/Starfield.exe   Starfield    (1.16.244)
 exes/fnv/og/FalloutNV.exe         Fallout NV   (1.4.0.525, x86) — xNVSE-sourced
 ```
 
 Fallout New Vegas now flows through the same pipeline as the other versions
 (symbol source: xNVSE headers + optional `scripts/commonlibnvse/refs/fnv_names.csv`
-overlay). Menu option 9 (enrich-existing) still works against any other FNV
-project you have lying around, but option 7 (full rebuild) handles FNV
+overlay). Menu option 6 (enrich-existing) still works against any other FNV
+project you have lying around, but option 5 (full rebuild) handles FNV
 end-to-end like Skyrim / F4 / Starfield.
 
 3. Run:
@@ -47,31 +55,30 @@ This opens an interactive menu:
 ============================================================
 
   Tools:
-    Ghidra      : 12.0.4
-    Clang       : clang version 22.1.5
+    Ghidra      : 12.1.4
+    JDK         : 25.0.5.1
+    Clang       : 23.1.7
     Steamless   : OK
-    Python pkgs : OK
 
-  Executables:
-    f4/ae: Fallout4.exe
-    skyrim/ae: SkyrimSE.exe
-    skyrim/se: SkyrimSE.exe
-    starfield/sf: Starfield.exe
+  Supported games
+                              exe   script
+    Skyrim Special Edition    ✓     ✓      (v1.6, v1.7)
+    Skyrim VR                 ·     ·
+    Fallout 4                 ✓     ✓      (ae)
+    Fallout 4 VR              ·     ·
+    Fallout: New Vegas        ·     ·
+    Starfield 1.16.244        ✓     ✓
 
   Output:
-    Import scripts : OK
     Ghidra project : OK
 
 ----------------------------------------
-  1) Install prerequisites (Python packages, Ghidra, Clang, Steamless)
-  2) Update CommonLib submodules to latest
-  3) Process a specific version (per-version menu)
-  4) Generate import scripts (all detected versions)
-  5) Run headless Ghidra import
-  6) Open Ghidra
-  7) Full rebuild (generate + import all)
-  8) Clean Ghidra project (start fresh)
-  9) Enrich an existing Ghidra project (RTTI vtable pipeline)
+  1) Update CommonLib sources to latest
+  2) Process a specific game
+  3) Generate import scripts (all detected versions)
+  4) Run headless Ghidra import
+  5) Full rebuild (fresh project, generate + import)
+  6) Enrich an existing Ghidra project (RTTI vtable pipeline)
   q) Quit
 ----------------------------------------
 ```
@@ -80,30 +87,24 @@ The status panel at the top shows what's installed and detected. Menu options:
 
 | Option | What it does |
 |--------|-------------|
-| **1** | Installs Python packages (`pdbparse`, `pyghidra`, `capstone`, `numpy`), downloads Ghidra, LLVM/Clang, and Steamless if missing. Safe to run multiple times -- skips anything already installed. |
-| **2** | Runs `git submodule update --init --recursive --remote` to pull the latest CommonLib (SSE/F4/SF) and AddressLibraryDatabase commits. Run this when upstream CommonLib has new types or fixes. |
-| **3** | Per-version submenu: pick one detected version (e.g. just Skyrim VR, or just Fallout 4 OG) and run a subset of the pipeline against it -- generate only that version's script, import only its binary, etc. Useful when you don't want to rerun every game. |
-| **4** | Parses every supported CommonLib's headers with clang and generates the Ghidra import scripts under `ghidrascripts/` for **all** detected versions. Requires clang (option 1 installs it). |
-| **5** | Runs the generated import scripts against your executables in headless Ghidra. Creates or updates the Ghidra project with all types, symbols, and signatures. Steam DRM is stripped automatically via Steamless. |
-| **6** | Opens Ghidra with the project loaded. |
-| **7** | Runs options 4 + 5 back-to-back. Use this after updating submodules or replacing an executable. |
-| **8** | Deletes the Ghidra project and state file so the next import starts from scratch. |
-| **9** | Picks an existing Ghidra project (yours, not the BGS one) and runs the generic RTTI-walk vtable-naming pipeline against it. Works on any MSVC PE that Ghidra has finished auto-analyzing (x64 or x86), including binaries this repo has no CommonLib for -- Fallout New Vegas, modded engine builds, etc. Only renames functions whose name is still Ghidra's default `FUN_*` placeholder; never overwrites imported or user-set symbols. |
+| **1** | Fetches the latest CommonLib and AddressLibraryDatabase commits for every title. |
+| **2** | Picks one title, then copies its installed executable, generates its scripts and imports it. |
+| **3** | Generates the import scripts under `ghidrascripts/` for all detected games. |
+| **4** | Runs the generated scripts against your executables in headless Ghidra. Steam DRM is stripped with Steamless. |
+| **5** | Deletes the Ghidra project (after confirming; manual edits are lost), then copies, generates and imports the games you choose. |
+| **6** | Runs the RTTI vtable-naming pipeline against any existing, auto-analyzed Ghidra project. It only renames default `FUN_*` names. |
 
-**First-time setup:** run **1**, then **2**, then **7** (or just **7** if you
-already have clang installed). After that, **6** opens Ghidra with everything
-imported. Option **9** is still available as an enrich-only pass against any
-externally-prepared Ghidra project (handy when you already have a heavily-
-annotated FNV / modded-engine project somewhere else).
+The pinned toolchain is checked on every start and repaired where possible.
+After an import, open Ghidra with the **Ghidra (Bethesda)** desktop shortcut.
 
 ### Non-interactive mode
 
 For CI or scripting, pass a subcommand instead of using the menu:
 
 ```bash
-python run.py setup   # option 1 + 2: install tools and update submodules
-python run.py build   # option 7: generate scripts + headless import
-python run.py all     # setup + build + open Ghidra
+python run.py setup   # install tools and update CommonLib sources
+python run.py build   # copy installed games, generate, import
+python run.py all     # setup + build
 ```
 
 ### How it works
@@ -112,17 +113,64 @@ All binaries end up in a single Ghidra project at
 `ghidraprojects/BethesdaGhidraScripts/`, organized into `/<game>/<version>/`
 folders.
 
-The address library for each executable is selected automatically based on
-the detected PE version. For Skyrim AE, all versions from 1.6.317 to 1.6.1179
-are supported via the AddressLibraryDatabase.
+For Skyrim, the address library must match the executable's exact build;
+offsets differ between builds, so another build's library is never substituted.
+
+### Installed games
+
+The game folder is read from `HKLM\SOFTWARE\...\Bethesda Softworks\<game>`,
+`Installed Path`, falling back to Windows' `Uninstall\Steam App <id>` entry. The
+executable is copied to the folder for its version unless that folder already
+has the same build. Unsupported versions are reported and skipped. Versions you
+don't have installed are not downloaded.
+
+After an import, a `Ghidra (Bethesda)` shortcut to `ghidraRun.bat` is put on the
+desktop.
+
+### Skyrim version rules
+
+- A folder accepts only its own minor version: `v1.5` takes 1.5.x, `v1.6`
+  takes 1.6.x, `v1.7` takes 1.7.x, `vr` takes 1.4.15. Anything else, including
+  a future 1.8, is rejected.
+- A new 1.7 build works once you copy its `versionlib-1-7-N-0.bin` (Address
+  Library for SKSE Plugins) into `addresslibrary/sse/`.
+- With no executable in a folder, the script is generated for 1.5.97,
+  1.6.1170, the newest bundled 1.7 build, or 1.4.15.
+- `--runtime KEY=BUILD` generates for another build and adds the build to the
+  file name, e.g. `CommonLibImport_v1_6_1179.py`.
+- Generated scripts refuse to run on a program whose version differs.
+- Old `exes/skyrim/se` and `exes/skyrim/ae` folders are no longer accepted;
+  rename them.
 
 ### Requirements
 
-- **Python 3.10+** (64-bit)
+- **Windows 11**, x64
+- **Python 3.14** (64-bit, final release)
 - **Git**
+- **Visual Studio Build Tools** with the "Desktop development with C++" workload
+  (MSVC x64 compiler and Windows SDK), used to build JPype and parse the headers
 
-Clang, Ghidra, Steamless, and Python packages are all fetched automatically on
-first run.
+The first run creates `.venv` and downloads the tools below into `tools/`,
+checking each tool download's SHA-256 (`toolchain.lock.json`). Python packages
+are pinned to exact versions (`requirements.lock`, without hashes) or installed
+from the verified Ghidra download:
+
+| Component | Version |
+|---|---|
+| Ghidra (with PyGhidra 3.1.0) | 12.1.4 |
+| Eclipse Temurin JDK | 25.0.5.1 |
+| LLVM/Clang | 23.1.7 |
+| JPype1 (built from the source in Ghidra) | 1.5.2 |
+| capstone / numpy | 5.0.9 / 2.5.4 |
+| Steamless | 3.1.0.5 |
+
+Run other scripts with `.venv`'s Python (`.venv\Scripts\python.exe`). JPype
+1.8.x is not used: PyGhidra 3.1.0 pins 1.5.2.
+
+Ghidra 12.2 is deliberately not used: a
+[memory leak in auto-analysis](https://github.com/NationalSecurityAgency/ghidra/issues/10053)
+makes it run out of heap on the Skyrim executable. A
+project created by 12.2 cannot be opened by 12.1.4; delete it and rebuild.
 
 ---
 
@@ -130,8 +178,9 @@ first run.
 
 | Game           | Folder              | Address library    | CommonLib                                         |
 |----------------|---------------------|--------------------|---------------------------------------------------|
-| Skyrim SE      | `exes/skyrim/se`    | `1-5-97-0`         | `powerof3/CommonLibSSE`                           |
-| Skyrim AE      | `exes/skyrim/ae`    | `1-6-1170-0`       | `powerof3/CommonLibSSE`                           |
+| Skyrim 1.5     | `exes/skyrim/v1.5`  | exact build (`1-5-97-0` bundled) | `powerof3/CommonLibSSE` `dev`       |
+| Skyrim 1.6     | `exes/skyrim/v1.6`  | exact build (`1-6-1170-0` bundled; others from `skyrimae.relib`) | `powerof3/CommonLibSSE` `dev-1.6.1170` |
+| Skyrim 1.7     | `exes/skyrim/v1.7`  | exact build (`1-7-99-0`, `1-7-104-0` bundled) | `powerof3/CommonLibSSE` `dev` |
 | Skyrim VR      | `exes/skyrim/vr`    | `1-4-15-0` (csv)   | `powerof3/CommonLibSSE`                           |
 | Fallout 4 OG   | `exes/f4/og`        | `1-10-163-0`       | `libxse/commonlibf4`                              |
 | Fallout 4 NG   | `exes/f4/ng`        | `1-10-984-0`       | `libxse/commonlibf4`                              |
@@ -143,9 +192,8 @@ first run.
 You don't need all of them. The script detects which executables are present
 and only generates and runs what's needed.
 
-Skyrim VR shares the SE-derived ID namespace with SE/AE, so the same
-`CommonLibSSE` headers generate a VR-targeting script that resolves SE IDs
-against the VR address library.  The VR address library ships as a CSV
+Skyrim VR shares the ID namespace of 1.5, so the `dev` branch headers
+generate a VR-targeting script that resolves those IDs against the VR address library.  The VR address library ships as a CSV
 (community-maintained) rather than meh321's binary format.
 
 CommonLibF4's IDs sit in the NG/AE namespace (1.10.984 / 1.11.191), so those
@@ -222,7 +270,7 @@ live at global scope (no `RE::` namespace) so they land under category
 can be added by dropping a CSV into `scripts/commonlibnvse/refs/fnv_names.csv`
 (see `fnv_names.csv.example` for the format).
 
-For any other MSVC-built game we don't have a CommonLib for, menu option 9
+For any other MSVC-built game we don't have a CommonLib for, menu option 6
 still runs the generic RTTI-driven vtable pipeline
 (`scripts/core/run_vtable_pipeline.py`) against an existing Ghidra project.
 It walks COL/TypeDescriptor pairs that Ghidra's own analyzer found, derives
@@ -252,7 +300,10 @@ Every emitted struct field and signature parameter uses the **exact** type from
 the source. Anything that can't be pinned to an exact type is left as `void *`
 rather than guessed. In practice ~99.75% of struct fields are fully typed.
 
-| | F4 AE | Skyrim AE | Skyrim SE |
+Figures below were measured by the upstream project on older toolchain and
+CommonLib versions.
+
+| | F4 AE | Skyrim 1.6 | Skyrim 1.5 |
 | --- | --- | --- | --- |
 | Struct fields | 24,216 | 34,243 | 34,231 |
 | Fully typed | 99.76% | 99.75% | 99.75% |
@@ -289,13 +340,14 @@ pipeline steps (e.g. regenerating only one game, or importing a single target):
 
 ```bash
 # Generate import scripts only (requires clang)
-python scripts/commonlibsse/parse_commonlib_types.py   # Skyrim SE + AE
+python scripts/commonlibsse/parse_commonlib_types.py   # Skyrim v1.5/v1.6/v1.7/VR
+python scripts/commonlibsse/parse_commonlib_types.py --runtime v1.6=1.6.1179  # GOG
 python scripts/commonlibf4/parse_commonlib_types.py    # Fallout 4 AE
 
 # Run headless Ghidra import (requires generated scripts + Ghidra)
 python scripts/run_headless.py                # all targets
 python scripts/run_headless.py skyrim         # all skyrim versions
-python scripts/run_headless.py skyrim ae      # specific target
+python scripts/run_headless.py skyrim v1.6    # specific target
 python scripts/run_headless.py f4 ae
 ```
 
@@ -303,12 +355,12 @@ python scripts/run_headless.py f4 ae
 
 Symbols are applied in priority order. Higher-priority sources take precedence:
 
-1. `RELOCATION_ID(SE, AE)` / `REL::ID` macros (CommonLib)
+1. `RELOCATION_ID` / `REL::ID` macros (CommonLib)
 2. `Offsets_RTTI.h`, `Offsets_NiRTTI.h`, `Offsets_VTABLE.h` labels
-3. `RE::Offset::` namespace IDs (Skyrim)
-4. CommonLibSSE `src/*.cpp` cross-references (Skyrim only)
-5. AE rename DB (`skyrimae.rename`) -- Skyrim AE only
-6. PDB public symbols (`SkyrimSE.pdb`) -- Skyrim
+3. `RE::Offset::` namespace IDs
+4. CommonLib `src/*.cpp` cross-references
+5. Rename DB (`skyrimae.rename`) -- Skyrim v1.6 / v1.7
+6. PDB public symbols (`SkyrimSE.pdb`) -- Skyrim 1.5.97 only
 7. IDA names (`IDAImportNames_1.11.191.0.py`) -- Fallout 4 AE
 
 ### Project layout
@@ -323,7 +375,7 @@ Symbols are applied in priority order. Higher-priority sources take precedence:
 ├── scripts/                         Pipeline source code
 │   ├── run_headless.py              Headless Ghidra runner
 │   ├── core/                        Shared: clang parser, script emitter
-│   ├── commonlibsse/                Skyrim SE/AE pipeline
+│   ├── commonlibsse/                Skyrim pipeline
 │   └── commonlibf4/                 Fallout 4 AE pipeline
 ├── ghidrascripts/                   Generated import scripts (output)
 ├── ghidraprojects/                  Ghidra project (output)

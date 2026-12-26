@@ -9,13 +9,14 @@ Default sequence (use --skip to omit, --only to run a subset):
 
   1. apply_f4_to_user_project    --version ae       # +~7k names from 221 PDB bytesig
   2. apply_f4_to_user_project    --version 221      # +~2.5k names from AE bytesig
-  3. apply_skyrim_to_user_project --version se      # 1.7k enums + 38k structs + 7k symbols
-  4. apply_skyrim_to_user_project --version ae      # same gains
-  5. apply_skyrim_to_user_project --version vr      # same gains; needs shift_svr fix to be in
+  3. apply_skyrim_to_user_project --version v1.5    # 1.7k enums + 38k structs + 7k symbols
+  4. apply_skyrim_to_user_project --version v1.6    # same gains
+  5. apply_skyrim_to_user_project --version vr      # same gains; needs shift_vr fix to be in
   6. commonlibsse/bytesig_port_combined --write-back-script
-                                                    # SE -> AE/VR bytesig + merge back into scripts
+                                                    # v1.5 -> v1.6/VR bytesig + merge back into scripts
   7. apply_fnv_to_user_project                      # FNV PC 1.4.0.525
-  8. apply_skyrim_to_user_project --version ae      # SkyrimAE GOG Edition variant
+  8. apply_skyrim_to_user_project --version v1.6    # GOG Edition (needs
+                                                    # --runtime v1.6=1.6.1179)
   9. apply_sf_to_user_project                       # Starfield 1.16.236
  10. apply_sf_to_user_project                       # StarfieldVR.exe
  11. core/run_vtable_pipeline (per binary, slow)    # RTTI walk; optional via --rtti
@@ -46,28 +47,29 @@ APPLY_STEPS = [
      "apply_f4_to_user_project.py",
      ["--version", "221",
       "--program-path", "/Fallout4/Fallout4_1_11_221.exe"]),
-    ("Skyrim SE apply",
+    ("Skyrim v1.5 apply",
      "apply_skyrim_to_user_project.py",
-     ["--version", "se",
+     ["--version", "v1.5",
       "--program-path", "/Skyrim/SkyrimSE_1_5_97.exe"]),
-    ("Skyrim AE apply",
+    ("Skyrim v1.6 apply",
      "apply_skyrim_to_user_project.py",
-     ["--version", "ae",
+     ["--version", "v1.6",
       "--program-path", "/Skyrim/SkyrimAE_1_6_1170.exe"]),
     ("Skyrim VR apply",
      "apply_skyrim_to_user_project.py",
      ["--version", "vr",
       "--program-path", "/Skyrim/SkyrimVR_1_4_15.exe"]),
-    ("Skyrim SE -> AE/VR bytesig port + write-back",
+    ("Skyrim v1.5 -> v1.6/VR bytesig port + write-back",
      "commonlibsse/bytesig_port_combined.py",
-     # --target-paths so the Steam AE binary is picked unambiguously
-     # (Combined.gpr also has a GOG Edition AE that matches the broader
-     # 'skyrimae' hints).  --no-apply because the in-place renames have
+     # --target-paths so the Steam 1.6 binary is picked unambiguously
+     # (Combined.gpr also has a GOG Edition build that matches the broader
+     # hints).  --no-apply because the in-place renames have
      # already been done by the prior run -- we only want the write-back.
      ["--write-back-script",
       "--no-apply",
+      "--targets", "v1.6", "vr",
       "--target-paths",
-      "ae=/Skyrim/SkyrimAE_1_6_1170.exe",
+      "v1.6=/Skyrim/SkyrimAE_1_6_1170.exe",
       "vr=/Skyrim/SkyrimVR_1_4_15.exe"]),
     ("F4 221 -> OG/NG/AE/VR bytesig port + write-back",
      "commonlibf4/bytesig_port_combined.py",
@@ -80,13 +82,13 @@ APPLY_STEPS = [
     ("FNV apply",
      "apply_fnv_to_user_project.py",
      ["--program-path", "/FalloutNV/FalloutNV_1_4_0_525.exe"]),
-    # B: SkyrimAE GOG Edition (variant binary).  Uses the relib-re-keyed
-    # GOG script -- the plain AE script carries Steam 1.6.1170 offsets
-    # which land at wrong addresses on GOG builds.
-    ("Skyrim AE apply -> GOG Edition",
+    # B: GOG Edition (variant binary).  Its offsets differ from Steam
+    # 1.6.1170; first generate its script with
+    #   parse_commonlib_types.py --runtime v1.6=1.6.1179
+    ("Skyrim v1.6 apply -> GOG Edition",
      "apply_skyrim_to_user_project.py",
-     ["--version", "ae",
-      "--script", str(SCRIPTS_DIR.parent / "ghidrascripts" / "CommonLibImport_AE_GOG_1_6_1179.py"),
+     ["--version", "v1.6",
+      "--script", str(SCRIPTS_DIR.parent / "ghidrascripts" / "CommonLibImport_v1_6_1179.py"),
       "--program-path", "/Skyrim/SkyrimAE_GOG Edition.exe"]),
     # C: Starfield (PC only).
     # DO NOT apply the SF script to StarfieldVR.exe: it embeds PC 1.16.x

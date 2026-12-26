@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Dump Skyrim SE/AE/VR primary vtable layouts via Ghidra MCP.
+# Dump Skyrim v1.5/v1.6/v1.7/VR primary vtable layouts via Ghidra MCP.
 #
-# Prerequisites: SkyrimSE.exe (1.5.97), SkyrimSE.exe (1.6.1170 = AE), and
-# SkyrimVR.exe.unpacked.exe all loaded in Ghidra.  Both Skyrim flat
+# Prerequisites: SkyrimSE.exe (1.5.x, 1.6.x, 1.7.x) and
+# SkyrimVR.exe.unpacked.exe loaded in Ghidra.  All Skyrim flat
 # binaries share the program_name "SkyrimSE.exe" -- Ghidra disambiguates
 # by which is active, so you may need to switch the active program
 # between runs.
@@ -32,22 +32,22 @@ CLASSES="PlayerCharacter,Character,TESObjectREFR,TESForm,BaseFormComponent,NiNod
 
 usage() {
     echo "Usage: $0 <version-label>" >&2
-    echo "  versions: se | ae | svr" >&2
+    echo "  versions: v1.5 | v1.6 | v1.7 | vr" >&2
     echo "" >&2
     echo "Examples:" >&2
-    echo "  $0 se    # dumps active SkyrimSE.exe -> refs/se_vtables.csv"
-    echo "  $0 ae    # dumps active SkyrimSE.exe -> refs/ae_vtables.csv"
-    echo "  $0 svr   # dumps SkyrimVR.exe.unpacked.exe -> refs/svr_vtables.csv"
+    echo "  $0 v1.5  # dumps active SkyrimSE.exe -> refs/v1.5_vtables.csv"
+    echo "  $0 v1.6  # dumps active SkyrimSE.exe -> refs/v1.6_vtables.csv"
+    echo "  $0 v1.7  # dumps active SkyrimSE.exe -> refs/v1.7_vtables.csv"
+    echo "  $0 vr    # dumps SkyrimVR.exe.unpacked.exe -> refs/vr_vtables.csv"
     exit 1
 }
 [[ $# -ne 1 ]] && usage
 
 VER="$1"
 case "$VER" in
-    se)  PROG="SkyrimSE.exe" ;;
-    ae)  PROG="SkyrimSE.exe" ;;
-    svr) PROG="SkyrimVR.exe.unpacked.exe" ;;
-    *)   usage ;;
+    v1.5|v1.6|v1.7) PROG="SkyrimSE.exe" ;;
+    vr)             PROG="SkyrimVR.exe.unpacked.exe" ;;
+    *)              usage ;;
 esac
 
 OUT="$REFS/${VER}_vtables.csv"

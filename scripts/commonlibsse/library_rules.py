@@ -43,7 +43,7 @@ INCLUDE_PATHS = [
 ]
 IMPORT_PATH = os.environ.get(
     'CLSE_IMPORT',
-    r'E:\Documents\source\repos\BethesdaGhidraScripts\ghidrascripts\CommonLibImport_SE.py')
+    r'E:\Documents\source\repos\BethesdaGhidraScripts\ghidrascripts\CommonLibImport_v1_5.py')
 TYPES_CAT = '/CommonLibSSE'
 
 

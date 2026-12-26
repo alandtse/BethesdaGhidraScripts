@@ -43,6 +43,11 @@ import subprocess
 # ---------------------------------------------------------------------------
 
 def find_clang_binary():
+    # The pinned toolchain (scripts/core/toolchain.py) sets this; it must win
+    # over any system-wide LLVM.
+    pinned = os.environ.get('BGS_CLANG')
+    if pinned:
+        return pinned if os.path.isfile(pinned) else None
     try:
         import winreg
         for hive, key in [
@@ -339,7 +344,7 @@ def _record_type_to_pipeline(raw, root_ns='RE'):
 # Include path and stub generation
 # ---------------------------------------------------------------------------
 
-def _setup_include_paths(commonlib_include, clang_stub_dir):
+def _setup_include_paths(commonlib_include, clang_stub_dir, extra_includes=()):
 
     _vcpkg_include = None
     _vcpkg_root = os.environ.get('VCPKG_ROOT', '')
@@ -378,8 +383,10 @@ def _setup_include_paths(commonlib_include, clang_stub_dir):
         f.write('#pragma once\n')
 
     rex_w32_names = []
-    rex_dir = os.path.join(commonlib_include, 'REX', 'W32')
-    if os.path.isdir(rex_dir):
+    for rex_base in (commonlib_include,) + tuple(extra_includes):
+        rex_dir = os.path.join(rex_base, 'REX', 'W32')
+        if not os.path.isdir(rex_dir):
+            continue
         for root, _dirs, files in os.walk(rex_dir):
             for fname in files:
                 if fname.endswith('.h'):
@@ -417,6 +424,7 @@ def _setup_include_paths(commonlib_include, clang_stub_dir):
         '-isystem', third_party,
         '-I' + commonlib_include,
     ]
+    parse_args += ['-I' + p for p in extra_includes]
 
     return parse_args
 
@@ -428,11 +436,18 @@ def _setup_include_paths(commonlib_include, clang_stub_dir):
 _LINE_RE = re.compile(r'^([| ]*[|`]-)\s*(.*)')
 
 
+# Clang 23 appends the declaration's linkage to AST dump lines
+# (``... class Actor definition external-linkage``).
+_LINKAGE_RE = re.compile(r' (?:external|internal|module|unique-external|no)-linkage\b')
+
+
 def _parse_line(line):
     """Extract (depth, content) from an AST dump line.
 
     Returns (depth, content) or (0, None) if the line is not a tree node.
     """
+    if '-linkage' in line:
+        line = _LINKAGE_RE.sub('', line)
     m = _LINE_RE.match(line)
     if m:
         return len(m.group(1)) // 2, m.group(2)
