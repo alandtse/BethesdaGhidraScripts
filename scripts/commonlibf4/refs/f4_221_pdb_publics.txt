@@ -2,7 +2,7 @@ Summary for C:\Users\Noud\Downloads\Fallout4_1_11_221_for_debug (2).pdb
   Size: 3796992 bytes
   Guid: {22776620-B648-4C12-98F7-D51833DAFFC9}
   Age: 1
-  Attributes: HasCTypes HasPrivateSymbols 
+  Attributes: HasCTypes HasPrivateSymbols
 ---EXTERNALS---
   public [0x02215dc0] BSRenderPass::InitSDM(void)
   public [0x030a4c70] RTTI_hkbFootIkControlsModifier
@@ -33650,4 +33650,3 @@ Summary for C:\Users\Noud\Downloads\Fallout4_1_11_221_for_debug (2).pdb
   public [0x007b1860] BSTDerivedCreator<PathingRequestCover,BSPathingRequest>::Create(void)
   public [0x0307cc30] RTTI_GameScript::ConcreteDelayFunctorFactory<class GameScript::`anonymous namespace'::ClearDestructionFunctor,27>
   public [0x0309f230] RTTI_hkSignal2<class hknpWorld * __ptr64,class hknpConstraintManager * __ptr64>::GlobalSlot<void (__cdecl*)(class hknpWorld * __ptr64,class hknpConstraintManager * __ptr64)>
-  

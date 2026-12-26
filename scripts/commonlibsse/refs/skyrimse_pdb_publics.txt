@@ -2,7 +2,7 @@ Summary for C:\Development\Tools\BethesdaGhidraScripts\extras\SkyrimSE.pdb
   Size: 44507136 bytes
   Guid: {E1EF81D9-BB8B-4E9D-B236-5C3281C51561}
   Age: 1
-  Attributes: HasPrivateSymbols 
+  Attributes: HasPrivateSymbols
 ---EXTERNALS---
   public [0x0022a430] TESObjectBOOK::dtor_14022A430
   public [0x00c1bcf0] BSPCOrbisGamepadDevice::sub_140C1BCF0
@@ -94285,4 +94285,3 @@ Summary for C:\Development\Tools\BethesdaGhidraScripts\extras\SkyrimSE.pdb
   public [0x007032a0] PathingStreamSaveGame::Func16_1407032A0
   public [0x003ffe10] AutoRegisterFactory_gs_T1_T2_ge_::sub_1403FFE10
   public [0x01111a70] WeightedModifierVisitor_BSTSmartPointer_IMovementParameters_BSTSmartPointerIntrusiveRefCount__::Func0_141111A70
-  
