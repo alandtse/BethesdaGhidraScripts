@@ -173,7 +173,7 @@ Point any of these at an existing install to use it instead of the download:
 | `BGS_GHIDRA_DIR` | Ghidra install folder (the one with `ghidraRun.bat`) |
 | `BGS_JDK_DIR` | JDK folder (the one with `bin\java.exe`) |
 | `BGS_LLVM_DIR` | LLVM folder (the one with `bin\clang.exe`) |
-| `BGS_PYTHON` | `python.exe`, 3.12 or later |
+| `BGS_PYTHON` | `python.exe` (not the one in `.venv`), 3.12 or later |
 
 Versions other than the pinned ones are unsupported and may not work. These
 installs are never renamed, edited or replaced. Set the variables for every run,

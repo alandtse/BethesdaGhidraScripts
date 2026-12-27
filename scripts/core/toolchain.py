@@ -36,6 +36,12 @@ OVERRIDE_VARS = {"ghidra": "BGS_GHIDRA_DIR", "jdk": "BGS_JDK_DIR",
                  "llvm": "BGS_LLVM_DIR", "python": "BGS_PYTHON"}
 
 
+# Child processes may start in another folder.
+for _var in OVERRIDE_VARS.values():
+    if os.path.exists(os.environ.get(_var) or ""):
+        os.environ[_var] = os.path.abspath(os.environ[_var])
+
+
 def overridden(tool: str) -> bool:
     return bool(os.environ.get(OVERRIDE_VARS[tool]))
 
@@ -60,7 +66,7 @@ def _wanted_python():
     custom = os.environ.get(OVERRIDE_VARS["python"])
     if custom:
         try:
-            out = subprocess.run([custom, "-c", "import sys; print(*sys.version_info[:2])"],
+            out = subprocess.run([custom, "-S", "-c", "import sys; print(*sys.version_info[:2])"],
                                  capture_output=True, text=True, check=True).stdout
             found = tuple(int(x) for x in out.split())
             if found >= MINIMUM_PYTHON:
@@ -366,6 +372,7 @@ def apply_env() -> None:
     os.environ["JAVA_HOME"] = str(home)
     os.environ["JAVA_HOME_OVERRIDE"] = str(home)
     os.environ["GHIDRA_INSTALL_DIR"] = str(GHIDRA_DIR)
+    os.environ["BGS_ACTIVE_GHIDRA_DIR"] = str(GHIDRA_DIR)
     os.environ["BGS_CLANG"] = str(clang_path())
     front = [str(home / "bin"), str(LLVM_DIR / "bin")]
     rest = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p not in front]
@@ -395,21 +402,32 @@ _PROBE = ("import sys; v = sys.version_info; "
 def _find_python() -> str:
     dotted = "{}.{}".format(*PYTHON_VERSION)
     if overridden("python"):
-        candidates = [[os.environ["BGS_PYTHON"]]]
+        custom = os.environ["BGS_PYTHON"]
+        if VENV_DIR.resolve() in Path(custom).resolve().parents:
+            raise ToolchainError("BGS_PYTHON must not point into " + str(VENV_DIR))
+        candidates = [[custom]]
     else:
         candidates = [[sys.executable], ["py", "-" + dotted]]
     for cmd in candidates:
         try:
-            out = subprocess.run(cmd + ["-c", _PROBE], capture_output=True,
+            out = subprocess.run(cmd + ["-S", "-c", _PROBE], capture_output=True,
                                  text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             continue
         if out:
             return out
+    if overridden("python"):
+        raise ToolchainError("BGS_PYTHON is not a 64-bit final release of Python {}.{} or later: {}"
+                             .format(*MINIMUM_PYTHON, os.environ["BGS_PYTHON"]))
     raise ToolchainError(
         "64-bit Python {0} (a final release) is required and was not found.\n"
         "Install it from https://www.python.org/downloads/ or set BGS_PYTHON "
         "to its path.".format(dotted))
+
+
+def _base_prefix(python) -> str:
+    return subprocess.run([str(python), "-S", "-c", "import sys; print(sys.base_prefix)"],
+                          capture_output=True, text=True, check=True).stdout.strip()
 
 
 def _requirements_fingerprint() -> str:
@@ -515,15 +533,18 @@ def bootstrap(script: str, args) -> None:
     require_windows()
     if not in_venv():
         py = _venv_python()
+        base = _find_python() if overridden("python") else None
         ok = False
         if py.is_file():
             try:
                 ok = bool(subprocess.run([str(py), "-c", _PROBE], capture_output=True,
                                          text=True, check=True).stdout.strip())
+                if ok and base:
+                    ok = _base_prefix(py) == _base_prefix(base)
             except (OSError, subprocess.CalledProcessError):
                 ok = False
         if not ok:
-            base = _find_python()
+            base = base or _find_python()
             set_aside(VENV_DIR, "other-python")
             print("Creating virtual environment in .venv ...")
             subprocess.check_call([base, "-m", "venv", str(VENV_DIR)])

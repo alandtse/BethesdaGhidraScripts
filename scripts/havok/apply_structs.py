@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR = Path(os.environ.get("GHIDRA_INSTALL_DIR") or REPO / "tools" / "ghidra")
+GHIDRA_DIR = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO / "tools" / "ghidra")
 LAYOUTS = Path(__file__).resolve().parent / "refs" / "havok_layouts.json"
 
 SCALAR = {

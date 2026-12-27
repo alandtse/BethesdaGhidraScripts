@@ -24,7 +24,7 @@ from pathlib import Path
 from collections import defaultdict
 
 REPO_DIR    = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR  = Path(os.environ.get("GHIDRA_INSTALL_DIR") or REPO_DIR / "tools" / "ghidra")
+GHIDRA_DIR  = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 
 SF_EXE = Path(r"C:/Games/Starfield 1.16.236/Starfield.exe")
 VTBL_NAMES_CSV = REPO_DIR / "scripts" / "commonlibsf" / "refs" / "sf116_commonlib_names.csv"
