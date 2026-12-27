@@ -2,7 +2,7 @@ Summary for C:\Development\Tools\BethesdaGhidraScripts\extras\SkyrimSE.pdb
   Size: 44507136 bytes
   Guid: {E1EF81D9-BB8B-4E9D-B236-5C3281C51561}
   Age: 1
-  Attributes: HasPrivateSymbols
+  Attributes: HasPrivateSymbols 
 ---GLOBALS---
   func [0x003fd440+ 0 - 0x003fd4ae-110 | sizeof=110] (FPO) void* __fastcall FUN_1403fd440()
   func [0x004f44c0+ 0 - 0x004f44ee-46 | sizeof= 46] (FPO) bhkSimpleShapePhantom** __fastcall FUN_1404f44c0()
