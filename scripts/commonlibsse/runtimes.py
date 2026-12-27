@@ -235,9 +235,9 @@ def _sync_repo(path, url, branch, update, state):
             _git(PROJECT_DIR, 'submodule', 'update', '--init', '--recursive', '--', relative)
     elif not cloned:
         if os.path.isdir(path) and os.listdir(path):
-            if not update:  # sources shipped in a release bundle
-                return
-            raise RuntimeError('{} exists but is not a git checkout; move it aside.'.format(path))
+            # Sources shipped in a release bundle.
+            print('  {} is not a git checkout; using it as it is.'.format(name))
+            return
         cmd = ['git', 'clone', url, path]
         if branch:
             cmd[2:2] = ['--branch', branch]
@@ -253,6 +253,12 @@ def _sync_repo(path, url, branch, update, state):
     print('  {:<24} {:<14} {}'.format(name, branch or 'default', commit[:10]))
 
 
+def _save_state(state) -> None:
+    # Saved after each repository so that a later failure cannot undo an update.
+    with open(STATE_FILE, 'w', encoding='utf-8') as fh:
+        json.dump(state, fh, indent=2)
+
+
 def sync_sources(update: bool = False) -> dict:
     """Check out the Skyrim CommonLib branches and the address database."""
     state = {}
@@ -264,7 +270,7 @@ def sync_sources(update: bool = False) -> dict:
         if rt.checkout not in done:
             done.add(rt.checkout)
             _sync_repo(os.path.join(EXTERN_DIR, rt.checkout), COMMONLIB_URL, rt.branch, update, state)
+            _save_state(state)
     _sync_repo(ALDB_DIR, ALDB_URL, None, update, state)
-    with open(STATE_FILE, 'w', encoding='utf-8') as fh:
-        json.dump(state, fh, indent=2)
+    _save_state(state)
     return state

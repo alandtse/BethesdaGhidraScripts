@@ -5,7 +5,6 @@ __pycache__
 /tools
 /.venv*/
 /.commonlib_state.json
-# Second powerof3/CommonLibSSE checkout (branch dev-1.6.1170), fetched by the scripts
 /bsim/
 .last_run_state
 .last_*.log

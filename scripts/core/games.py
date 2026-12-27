@@ -147,6 +147,17 @@ def detect():
     return found
 
 
+def _set_aside(exe: Path, version) -> None:
+    """Rename out of the way of the *.exe lookup, never over an earlier backup."""
+    base = "{}.replaced-{}".format(exe.name, _text(version))
+    target, number = exe.with_name(base), 1
+    while target.exists():
+        number += 1
+        target = exe.with_name("{}-{}".format(base, number))
+    exe.rename(target)
+    print("  Kept the previous {} as {}".format(exe.name, target.name))
+
+
 def import_installed(title: Title, exe: Path) -> None:
     """Copy the installed game unless its version folder already has that build."""
     version = _version_of(exe)
@@ -166,10 +177,11 @@ def import_installed(title: Title, exe: Path) -> None:
         stale.unlink()
     partial = folder / (title.exe + ".part")
     shutil.copyfile(exe, partial)
-    partial.replace(folder / title.exe)
-    if current and current.name.lower() != title.exe.lower():
-        # Keep the user's file, out of the way of the *.exe lookup.
-        current.replace(current.with_name(current.name + ".replaced"))
+    destination = folder / title.exe
+    for old in dict.fromkeys(p for p in (current, destination) if p and p.exists()):
+        if old.exists():  # current and destination can differ only in case
+            _set_aside(old, _version_of(old))
+    partial.replace(destination)
     print("  Copied to exes/{}/{}/".format(title.game, name))
 
 

@@ -87,7 +87,7 @@ The status panel at the top shows what's installed and detected. Menu options:
 
 | Option | What it does |
 |--------|-------------|
-| **1** | Fetches the latest CommonLib and AddressLibraryDatabase commits for every title. Other runs use the commits this repository pins. |
+| **1** | Fetches the latest CommonLib and AddressLibraryDatabase commits for every title. Other Skyrim runs use the commits this repository pins. |
 | **2** | Picks one title, then copies its installed executable, generates its scripts and imports it. |
 | **3** | Generates the import scripts under `ghidrascripts/` for all detected games. |
 | **4** | Runs the generated scripts against your executables in headless Ghidra. Steam DRM is stripped with Steamless. |
