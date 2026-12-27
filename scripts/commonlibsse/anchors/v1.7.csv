@@ -1,5 +1,5 @@
 class,method,slot,note
-Actor,KillDying,0xAA,Skyrim AE 1.6.1170 shares SE vtable layout (verified Ghidra both PlayerCharacter vtables = vtable[173]=Update)
+Actor,KillDying,0xAA,Same slots as 1.6 in CommonLibSSE Actor.h; NOT yet checked against a 1.7 binary
 Actor,Resurrect,0xAB,
 Actor,PutActorOnMountQuick,0xAC,
 Actor,Update,0xAD,

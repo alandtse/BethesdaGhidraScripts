@@ -3,6 +3,8 @@
 __pycache__
 /ghidraprojects
 /tools
+/.venv*/
+/.commonlib_state.json
 /bsim/
 .last_run_state
 .last_*.log

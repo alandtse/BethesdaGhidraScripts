@@ -632,7 +632,7 @@ GHIDRA_SCRIPT_HEADER = '''\
 
 from ghidra.program.model.symbol import SourceType
 from ghidra.app.cmd.disassemble import DisassembleCommand
-from ghidra.app.cmd.function import ApplyFunctionSignatureCmd
+from ghidra.app.cmd.function import ApplyFunctionSignatureCmd, FunctionRenameOption
 from ghidra.app.util.cparser.C import CParserUtils
 from ghidra.program.model.data import (
     StructureDataType, EnumDataType, ArrayDataType, PointerDataType,
@@ -808,7 +808,7 @@ def resolve_type(type_str):
     if type_str.startswith('enum:'):
         name = type_str[5:]
         width = None
-        m = re.match(r'^(.*):(\d+)$', name)   # enum:<E>:<storage-width> from EnumSet<E,Storage>
+        m = re.match(r'^(.*):(\\d+)$', name)   # enum:<E>:<storage-width> from EnumSet<E,Storage>
         if m:
             name, width = m.group(1), int(m.group(2))
         base = created.get(name) or created.get(name.split('::')[-1])
@@ -827,6 +827,13 @@ def resolve_type(type_str):
 def make_padding(size):
     if size == 1: return _BYTE
     return ArrayDataType(_BYTE, size, 1)
+
+
+def _signature_cmd(addr, signature):
+    # Keep the calling convention; rename only functions with default names.
+    return ApplyFunctionSignatureCmd(
+        addr, signature, SourceType.USER_DEFINED, True, False,
+        DataTypeConflictHandler.DEFAULT_HANDLER, FunctionRenameOption.RENAME_IF_DEFAULT)
 
 
 def apply_structured_sig(sd, func_name, addr, fm):
@@ -853,7 +860,7 @@ def apply_structured_sig(sd, func_name, addr, fm):
         param_defs.append(ParameterDefinitionImpl(pname, pdt, ''))
     if param_defs:
         fdef.setArguments(param_defs)
-    cmd = ApplyFunctionSignatureCmd(addr, fdef, SourceType.USER_DEFINED, True, False)
+    cmd = _signature_cmd(addr, fdef)
     cmd.applyTo(currentProgram)
     return True
 
@@ -1085,7 +1092,27 @@ def sanitize_unknown_types(proto):
 
 GHIDRA_SCRIPT_FOOTER = '''\
 
+def _check_runtime():
+    """Offsets are build specific: refuse to apply them to another build."""
+    if not EXPECTED_RUNTIME:
+        return
+    meta = currentProgram.getMetadata()
+    raw = meta.get('PE Property[FileVersion]') or meta.get('PE Property[ProductVersion]')
+    parts = str(raw).replace(',', '.').split('.') if raw else []
+    try:
+        found = tuple(int(p.strip()) for p in parts[:3])
+    except ValueError:
+        found = ()
+    if len(found) != 3 or found == (1, 0, 0):
+        print('WARNING: program version unknown; cannot check it against ' + str(EXPECTED_RUNTIME))
+        return
+    if found != EXPECTED_RUNTIME:
+        raise RuntimeError('This script is for runtime %d.%d.%d but the program is %d.%d.%d'
+                           % (EXPECTED_RUNTIME + found))
+
+
 def run():
+    _check_runtime()
     tx_types = dtm.startTransaction('Import types')
     try:
         _import_types()
@@ -1242,6 +1269,15 @@ def _import_types():
     print('Filled {} structs'.format(filled))
 
 
+def _may_disassemble(addr):
+    """Skyrim: many "func" symbols are really variables.  Only addresses in
+    executable sections may be disassembled; the rest just get a label."""
+    if VERSION not in ('v1.5', 'v1.6', 'v1.7', 'vr'):
+        return True
+    block = currentProgram.getMemory().getBlock(addr)
+    return block is not None and block.isExecute()
+
+
 def _import_symbols():
     # Per-version offset key embedded in the SYMBOLS array.  F4 OG/VR
     # use ID namespaces disjoint from CommonLibF4's NG/AE-keyed IDs, so
@@ -1250,6 +1286,7 @@ def _import_symbols():
     # porting from AE as a separate post-pass).
     version_key = {
         'se': 's', 'ae': 'a', 'svr': 'v', 'ae1799': 'a9',
+        'v1.5': 'off', 'v1.6': 'off', 'v1.7': 'off', 'vr': 'off',
         'f4_og': 'og', 'f4_ng': 'ng', 'f4_ae': 'a', 'f4_vr': 'v',
         'f4_221': '221',
         'sf': 'sf',
@@ -1290,7 +1327,7 @@ def _import_symbols():
             symbol_table.createLabel(addr, final_name, SourceType.USER_DEFINED)
             used_names_at_addr[addr].add(sname)
             count_sym += 1
-            if s['t'] == 'label':
+            if s['t'] == 'label' or not _may_disassemble(addr):
                 cu = currentProgram.getListing().getCodeUnitAt(addr)
                 if cu:
                     parts = []
@@ -1302,6 +1339,8 @@ def _import_symbols():
                         parts.append('REL::ID(' + str(se_id) + ')')
                     elif ae_id:
                         parts.append('REL::ID(' + str(ae_id) + ')')
+                    elif s.get('id'):
+                        parts.append('REL::ID(' + str(s['id']) + ')')
                     if final_name.startswith('RTTI_'):
                         parts.append('Source: ' + PROJECT_NAME + ' (Offsets_RTTI.h)')
                     elif final_name.startswith('VTABLE_'):
@@ -1312,7 +1351,7 @@ def _import_symbols():
                         cu.setComment(0, '\\n'.join(parts))
         except: pass
 
-        if s['t'] == 'func':
+        if s['t'] == 'func' and _may_disassemble(addr):
             try:
                 f = fm.getFunctionAt(addr)
                 if not f:
@@ -1334,6 +1373,8 @@ def _import_symbols():
                         comment_parts.append('REL::ID(' + str(se_id) + ')')
                     elif ae_id:
                         comment_parts.append('REL::ID(' + str(ae_id) + ')')
+                    elif s.get('id'):
+                        comment_parts.append('REL::ID(' + str(s['id']) + ')')
                     src = s.get('src', '')
                     if src == PROJECT_NAME:
                         comment_parts.append('Source: ' + PROJECT_NAME + ' headers')
@@ -1361,7 +1402,7 @@ def _import_symbols():
                             try:
                                 func_def = CParserUtils.parseSignature(None, currentProgram, proto, True)
                                 if func_def:
-                                    cmd = ApplyFunctionSignatureCmd(addr, func_def, SourceType.USER_DEFINED, True, False)
+                                    cmd = _signature_cmd(addr, func_def)
                                     cmd.applyTo(currentProgram)
                                     applied = True
                             except: pass
@@ -1371,7 +1412,7 @@ def _import_symbols():
                                     try:
                                         func_def = CParserUtils.parseSignature(None, currentProgram, proto_safe, True)
                                         if func_def:
-                                            cmd = ApplyFunctionSignatureCmd(addr, func_def, SourceType.USER_DEFINED, True, False)
+                                            cmd = _signature_cmd(addr, func_def)
                                             cmd.applyTo(currentProgram)
                                             applied = True
                                     except: pass
@@ -1402,6 +1443,8 @@ def _build_rva_to_id():
     else:
         version_key = 's' if VERSION == 'se' else ('a9' if VERSION == 'ae1799' else 'a')
         id_key = 'si' if VERSION == 'se' else ('ai9' if VERSION == 'ae1799' else 'ai')
+        if VERSION in ('v1.5', 'v1.6', 'v1.7', 'vr'):
+            version_key, id_key = 'off', 'id'
         for s in SYMBOLS:
             rva = s.get(version_key)
             rid = s.get(id_key)
@@ -1423,6 +1466,134 @@ def _format_id_comment(rva, rva_to_id):
     return 'REL::ID(' + str(rid) + ')'
 
 
+_SKYRIM_VERSIONS = ('v1.5', 'v1.6', 'v1.7', 'vr')
+
+
+def _vtable_function(addr):
+    """Function at a vtable slot target; for Skyrim, created if missing."""
+    fm = currentProgram.getFunctionManager()
+    func = fm.getFunctionAt(addr)
+    if func:
+        return func
+    if VERSION in _SKYRIM_VERSIONS:
+        block = currentProgram.getMemory().getBlock(addr)
+        if not block or not block.isExecute():
+            return None
+    DisassembleCommand(addr, None, True).applyTo(currentProgram)
+    func = fm.getFunctionAt(addr)
+    if not func and VERSION in _SKYRIM_VERSIONS:
+        try:
+            func = createFunction(addr, None)
+        except:
+            func = None
+    return func
+
+
+def _is_slot_placeholder(name, class_short, slot_index):
+    """True for a numbered name such as AbsorbEffect::Func27 that refers to
+    this very slot: same class, same number, and (checked by the caller) the
+    slot points at this function."""
+    if VERSION not in _SKYRIM_VERSIONS:
+        return False
+    m = re.match(r'^(.+)::Func([0-9]+)(_[0-9A-Fa-f]+)?$', name)
+    return bool(m) and m.group(1) == class_short and int(m.group(2)) == slot_index
+
+
+def _inherited_slot_names():
+    """{short class name: {slot index: name}} for classes with no vtable struct
+    of their own (they only override), taken from the nearest primary base."""
+    if VERSION not in _SKYRIM_VERSIONS:
+        return {}
+    tables = {}
+    for vt in VTABLES:
+        if vt[0] == vt[1].split('::')[-1] + '_vtbl':
+            tables[vt[1]] = dict((off // 8, name) for off, name, _r, _p in vt[4])
+    bases = dict((full, st[4]) for st, full in zip(STRUCTS, STRUCT_FULL_NAMES))
+    by_short = {}
+    for full in bases:
+        by_short.setdefault(full.split('::')[-1], []).append(full)
+    inherited = {}
+    for short, fulls in by_short.items():
+        # VTABLE_ labels carry only the short name: skip ambiguous ones.
+        if len(fulls) != 1 or fulls[0] in tables:
+            continue
+        current, seen = fulls[0], set()
+        while current not in tables and current not in seen:
+            seen.add(current)
+            parents = bases.get(current)
+            if not parents:
+                break
+            current = parents[0]
+        if current in tables:
+            inherited[short] = tables[current]
+    return inherited
+
+
+def _rename_placeholder(func, class_name, slot_name):
+    old = func.getName()
+    _set_name_verified(func, class_name.split('::')[-1] + '::' + slot_name, SourceType.USER_DEFINED)
+    cu = currentProgram.getListing().getCodeUnitAt(func.getEntryPoint())
+    if cu:
+        existing = cu.getComment(0) or ''
+        note = 'VTABLE ' + class_name + '::' + slot_name + ' (was ' + old + ')'
+        cu.setComment(0, existing + '\\n' + note if existing else note)
+
+
+def _class_bases():
+    return dict((full, st[4]) for st, full in zip(STRUCTS, STRUCT_FULL_NAMES))
+
+
+def _base_first(vtables):
+    """Skyrim: visit parents before children, so that an inherited function is
+    named after the class it comes from rather than whichever sorts first."""
+    if VERSION not in _SKYRIM_VERSIONS:
+        return vtables
+    bases = _class_bases()
+    def depth(vt):
+        current, seen = vt[1], set()
+        while bases.get(current) and current not in seen:
+            seen.add(current)
+            current = bases[current][0]
+        return len(seen)
+    return sorted(vtables, key=depth)
+
+
+def _own_slots():
+    """{class full name: slot indices it introduces (not in any parent)}."""
+    if VERSION not in _SKYRIM_VERSIONS:
+        return {}
+    tables = {}
+    for vt in VTABLES:
+        if vt[0] == vt[1].split('::')[-1] + '_vtbl':
+            tables[vt[1]] = set(off // 8 for off, _n, _r, _p in vt[4])
+    bases = _class_bases()
+    own = {}
+    for full, slots in tables.items():
+        current, seen = full, set()
+        inherited = set()
+        while bases.get(current) and current not in seen:
+            seen.add(current)
+            current = bases[current][0]
+            if current in tables:
+                inherited = tables[current]
+                break
+        own[full] = slots - inherited
+    return own
+
+
+def _fallback_only_names():
+    """{rva: name} applied from a fallback source (rename list or PDB) only."""
+    if VERSION not in _SKYRIM_VERSIONS:
+        return {}
+    primary = set(s.get('off') for s in SYMBOLS if s.get('t') == 'func')
+    names = {}
+    for s in FALLBACK_SYMBOLS:
+        off = s.get('off')
+        if off and off not in primary:
+            names.setdefault(off, s['n'])
+    return names
+
+
 def _import_vtable_names():
     monitor.setMessage('Naming virtual functions from vtable addresses...')
     fm = currentProgram.getFunctionManager()
@@ -1438,9 +1609,17 @@ def _import_vtable_names():
     no_func = 0
     already_named = 0
     id_comments_added = 0
-    for vt in VTABLES:
+    placeholders_renamed = 0
+    fallback_replaced = 0
+    fallback_names = _fallback_only_names()
+    own_slots = _own_slots()
+    for vt in _base_first(VTABLES):
         vname, class_full_name, vtbl_size, category, slots = vt
         class_short = class_full_name.split('::')[-1]
+        # A secondary table's slot names do not describe the primary table
+        # that the VTABLE_ label below points at.
+        if VERSION in _SKYRIM_VERSIONS and vname != class_short + '_vtbl':
+            continue
         vtbl_label = 'VTABLE_' + class_short
         vtbl_syms = list(sym_table.getSymbols(vtbl_label))
         if not vtbl_syms:
@@ -1462,17 +1641,33 @@ def _import_vtable_names():
                 else:
                     raw = memory.getInt(ptr_addr) & 0xFFFFFFFF
                 func_addr = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(raw)
-                func = fm.getFunctionAt(func_addr)
-                if not func:
-                    DisassembleCommand(func_addr, None, True).applyTo(currentProgram)
-                    func = fm.getFunctionAt(func_addr)
+                func = _vtable_function(func_addr)
                 if not func:
                     no_func += 1
                     continue
                 curr = func.getName()
                 was_named = not (curr.startswith('FUN_') or curr.startswith('sub_'))
                 func_rva = func_addr.getOffset() - base_addr.getOffset()
-                if was_named:
+                placeholder = (_is_slot_placeholder(curr, class_short, slot_off // 8)
+                               and not slot_name.startswith(('Func', 'Unk')))
+                # CommonLib's name for a virtual function outranks a fallback
+                # name for it, but only for the class that introduces the slot.
+                replaces_fallback = (
+                    not placeholder
+                    and curr == fallback_names.get(func_rva)
+                    and curr.startswith(class_short + '::')
+                    and curr != class_short + '::' + slot_name
+                    and slot_off // 8 in own_slots.get(class_full_name, ())
+                    and not slot_name.startswith(('Func', 'Unk', '~', 'operator')))
+                if placeholder:
+                    _rename_placeholder(func, class_full_name, slot_name)
+                    placeholders_renamed += 1
+                elif replaces_fallback:
+                    _rename_placeholder(func, class_full_name, slot_name)
+                    # Keep the old name searchable.
+                    sym_table.createLabel(func_addr, curr, SourceType.USER_DEFINED)
+                    fallback_replaced += 1
+                elif was_named:
                     already_named += 1
                     cu = currentProgram.getListing().getCodeUnitAt(func_addr)
                     if cu:
@@ -1515,8 +1710,7 @@ def _import_vtable_names():
                                 pdt = resolve_type(ptype) or _PTR
                                 pdefs.append(ParameterDefinitionImpl(pname, pdt, ''))
                             fdef.setArguments(pdefs)
-                            ApplyFunctionSignatureCmd(func_addr, fdef,
-                                SourceType.USER_DEFINED, True, False).applyTo(currentProgram)
+                            _signature_cmd(func_addr, fdef).applyTo(currentProgram)
                         except Exception:
                             pass
             except Exception:
@@ -1524,6 +1718,7 @@ def _import_vtable_names():
     print('Named {} virtual functions from vtable addresses'.format(named_vfuncs))
     print('  vtbl_found={} vtbl_not_found={} read_fail={} no_func={} already_named={} id_comments={}'.format(
         vtbl_found, vtbl_not_found, read_fail, no_func, already_named, id_comments_added))
+    inherited = _inherited_slot_names()
 
     # Second pass: walk VTABLE_ labels without struct definitions
     handled_labels = set()
@@ -1566,14 +1761,17 @@ def _import_vtable_names():
                     if raw < text_start or raw >= text_end:
                         break
                     func_addr = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(raw)
-                    func = fm.getFunctionAt(func_addr)
-                    if not func:
-                        DisassembleCommand(func_addr, None, True).applyTo(currentProgram)
-                        func = fm.getFunctionAt(func_addr)
+                    func = _vtable_function(func_addr)
                     if not func:
                         break
                     curr = func.getName()
                     if not (curr.startswith('FUN_') or curr.startswith('sub_')):
+                        slot_name = inherited.get(class_short, {}).get(slot_idx - 1)
+                        if (not sec_suffix and slot_name
+                                and not slot_name.startswith(('fn_', 'Func', 'Unk'))
+                                and _is_slot_placeholder(curr, class_short, slot_idx - 1)):
+                            _rename_placeholder(func, class_short, slot_name)
+                            placeholders_renamed += 1
                         continue
                     func_name = 'Func{}{}'.format(slot_idx, sec_suffix)
                     _set_name_verified(func, class_short + '::' + func_name, SourceType.USER_DEFINED)
@@ -1593,6 +1791,11 @@ def _import_vtable_names():
                     break
     print('Unnamed vtable walk: {} vtables walked, {} functions named'.format(
         unnamed_walked, unnamed_named))
+    if VERSION in _SKYRIM_VERSIONS:
+        print('Replaced {} numbered names with virtual function names'.format(
+            placeholders_renamed))
+        print('Replaced {} fallback names with CommonLib virtual names'.format(
+            fallback_replaced))
 
 
 def _import_fallback_symbols():
@@ -1604,6 +1807,7 @@ def _import_fallback_symbols():
     # porting from AE as a separate post-pass).
     version_key = {
         'se': 's', 'ae': 'a', 'svr': 'v', 'ae1799': 'a9',
+        'v1.5': 'off', 'v1.6': 'off', 'v1.7': 'off', 'vr': 'off',
         'f4_og': 'og', 'f4_ng': 'ng', 'f4_ae': 'a', 'f4_vr': 'v',
         'f4_221': '221',
         'sf': 'sf',
@@ -1626,10 +1830,11 @@ def _import_fallback_symbols():
 
         try:
             f = fm.getFunctionAt(addr)
-            if not f:
+            code = _may_disassemble(addr)
+            if not f and code:
                 DisassembleCommand(addr, None, True).applyTo(currentProgram)
                 f = fm.getFunctionAt(addr)
-            if not f and s.get('t') == 'func':
+            if not f and code and s.get('t') == 'func':
                 # Disassembly alone doesn't promote the address to a
                 # function -- create one explicitly (same recovery the
                 # primary pass uses; rescues the label-only "no_func"
@@ -1685,6 +1890,8 @@ def _import_fallback_symbols():
                 comment_parts.append('REL::ID(' + str(se_id) + ')')
             elif ae_id:
                 comment_parts.append('REL::ID(' + str(ae_id) + ')')
+            elif s.get('id'):
+                comment_parts.append('REL::ID(' + str(s['id']) + ')')
             src = s.get('src', '')
             if src == 'skyrimae.rename':
                 comment_parts.append('Source: AE rename database (fallback)')
@@ -1794,6 +2001,7 @@ def generate_script(
     script_header: Optional[str] = None,
     script_footer: Optional[str] = None,
     address_lib_map: Optional[Dict[int, int]] = None,
+    expected_runtime: Optional[Tuple[int, int, int]] = None,
 ) -> Tuple[int, int]:
     """Generate a self-contained Ghidra import script.
 
@@ -1826,6 +2034,11 @@ def generate_script(
 
     lines.append('VERSION = {}'.format(repr(version)))
     lines.append('PROJECT_NAME = {}'.format(repr(project_name)))
+    lines.append('EXPECTED_RUNTIME = {}'.format(
+        repr(tuple(expected_runtime) if expected_runtime else None)))
+    if version in ('v1.5', 'v1.6', 'v1.7', 'vr'):
+        lines.append('# Contains material derived from powerof3/CommonLibSSE: GPL-3.0 with the')
+        lines.append('# Modding and GPL-3.0 Linking Exceptions (see COPYING.txt and EXCEPTIONS.md).')
     lines.append('')
 
     # VTABLES

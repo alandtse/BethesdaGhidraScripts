@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Apply a CommonLibImport_<SE|AE|VR>.py script to the matching Skyrim
+"""Apply a CommonLibImport_<v1_5|v1_6|v1_7|VR>.py script to the matching Skyrim
 binary in the user's Ghidra project via pyghidra.
 
-Supports SE / AE / VR.  Picks the CommonLibImport file by ``--version``
+Supports v1.5 / v1.6 / v1.7 / vr.  Picks the CommonLibImport file by ``--version``
 and disambiguates the binary inside a combined project by its
 version-tagged filename.
 
-Defaults to the C:/GhidraProjects/Skyrim/<SkyrimSE|SkyrimAE|skyrimvr>.gpr
+Defaults to the C:/GhidraProjects/Skyrim/<SkyrimSE|skyrimvr>.gpr
 project layout but accepts ``--project-dir`` + ``--project-name`` for
 any project, plus ``--program-path`` to bypass the heuristic when a
 project uses an unusual naming scheme.
@@ -17,9 +17,11 @@ must NOT be open while this script runs.
 Headless mode -- no GUI required.
 """
 import argparse
-import os
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "core"))
+import toolchain  # noqa: E402
 
 REPO_DIR    = Path(__file__).resolve().parent.parent
 GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
@@ -30,19 +32,22 @@ SCRIPTS_OUT = REPO_DIR / "ghidrascripts"
 # default project name, path-substring hints to disambiguate inside
 # combined projects).  Order each list specific-to-generic.
 VERSIONS = {
-    'se':  ('CommonLibImport_SE.py',  'SkyrimSE.exe', 'SkyrimSE',
-            ['skyrimse_1_5_97', '1_5_97', '1.5.97', '_se_', '_se.']),
-    'ae':  ('CommonLibImport_AE.py',  'SkyrimSE.exe', 'SkyrimAE',
-            ['skyrimae', '1_6_1170', '1.6.1170', 'gog edition', '_ae_', '_ae.']),
-    'vr':  ('CommonLibImport_VR.py',  'SkyrimVR.exe', 'skyrimvr',
-            ['skyrimvr', 'skyrim_vr', '1_4_15', '1.4.15', '_vr_', '_vr.']),
+    'v1.5': ('CommonLibImport_v1_5.py', 'SkyrimSE.exe', 'SkyrimSE',
+             ['v1.5', '1_5_', '1.5.']),
+    'v1.6': ('CommonLibImport_v1_6.py', 'SkyrimSE.exe', 'SkyrimSE',
+             ['v1.6', '1_6_', '1.6.']),
+    'v1.7': ('CommonLibImport_v1_7.py', 'SkyrimSE.exe', 'SkyrimSE',
+             ['v1.7', '1_7_', '1.7.']),
+    'vr':   ('CommonLibImport_VR.py',  'SkyrimVR.exe', 'skyrimvr',
+             ['skyrimvr', 'skyrim_vr', '1_4_15', '1.4.15', '_vr_', '_vr.']),
 }
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--version', required=True, choices=sorted(VERSIONS),
-                    help="Skyrim variant to apply (se/ae/vr)")
+                    type=lambda v: {'se': 'v1.5', 'ae': 'v1.6'}.get(v, v),
+                    help="Skyrim runtime to apply")
     ap.add_argument('--project-dir',  default=None,
                     help="Directory containing the .gpr (default: "
                          "C:/GhidraProjects/Skyrim)")
@@ -59,6 +64,7 @@ def main():
                     help="CommonLibImport_<VER>.py path (defaults to the "
                          "matching script under ghidrascripts/)")
     args = ap.parse_args()
+    toolchain.require(clang=False)
 
     ver = args.version
     script_name, default_program, default_pname, hints = VERSIONS[ver]
@@ -73,7 +79,6 @@ def main():
               f"scripts/commonlibsse/parse_commonlib_types.py.")
         sys.exit(1)
 
-    os.environ.setdefault("GHIDRA_INSTALL_DIR", str(GHIDRA_DIR))
     import pyghidra
     pyghidra.start(install_dir=GHIDRA_DIR)
 

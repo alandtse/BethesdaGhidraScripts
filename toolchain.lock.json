@@ -1,0 +1,27 @@
+{
+  "python": "3.14",
+  "ghidra": {
+    "version": "12.1.4",
+    "pyghidra": "3.1.0",
+    "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip",
+    "sha256": "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db"
+  },
+  "jpype": {
+    "version": "1.5.2"
+  },
+  "jdk": {
+    "version": "25.0.5.1",
+    "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip",
+    "sha256": "849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b"
+  },
+  "llvm": {
+    "version": "23.1.7",
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.xz",
+    "sha256": "3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0"
+  },
+  "steamless": {
+    "version": "3.1.0.5",
+    "url": "https://github.com/atom0s/Steamless/releases/download/v3.1.0.5/Steamless.v3.1.0.5.-.by.atom0s.zip",
+    "sha256": "e3e2d22e098ff3fb359b2876aa2bed9596f0501e6ff588cbffae90a76d2dc4f5"
+  }
+}

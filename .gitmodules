@@ -2,6 +2,7 @@
 [submodule "extern/CommonLibSSE"]
 	path = extern/CommonLibSSE
 	url = https://github.com/powerof3/CommonLibSSE.git
+	branch = dev
 [submodule "extern/CommonLibVR"]
 	path = extern/CommonLibVR
 	url = https://github.com/alandtse/CommonLibVR.git
@@ -20,3 +21,7 @@
 [submodule "extern/xNVSE"]
 	path = extern/xNVSE
 	url = https://github.com/xNVSE/NVSE
+[submodule "extern/CommonLibSSE-v1.6"]
+	path = extern/CommonLibSSE-v1.6
+	url = https://github.com/powerof3/CommonLibSSE.git
+	branch = dev-1.6.1170

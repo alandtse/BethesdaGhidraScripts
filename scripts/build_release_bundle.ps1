@@ -86,13 +86,13 @@ try {
 
     # 2. Submodule archives, expanded under their original paths
     Write-Host "Step 2/6: archiving submodules..."
-    $submodules = git submodule status | ForEach-Object {
+    $submodules = @(git submodule status --recursive | ForEach-Object {
         $line = $_.Trim()
         # format: [+|-]<sha> <path> [(branch)]
         if ($line -match '^[+\-U ]?([0-9a-f]+)\s+(\S+)') {
             [PSCustomObject]@{ Sha = $matches[1]; Path = $matches[2] }
         }
-    }
+    })
     foreach ($sm in $submodules) {
         $smAbs = Join-Path $RepoRoot $sm.Path
         $smOut = Join-Path $stagePath $sm.Path
@@ -175,7 +175,14 @@ try {
     $expectedLicenses = @(
         'LICENSE',
         'NOTICE.md',
-        'extern/CommonLibSSE/LICENSE',
+        'extern/CommonLibSSE/COPYING.txt',
+        'extern/CommonLibSSE/EXCEPTIONS.md',
+        'extern/CommonLibSSE/lib/commonlib-shared/LICENSE',
+        'extern/CommonLibSSE/lib/commonlib-shared/EXCEPTIONS',
+        'extern/CommonLibSSE-v1.6/COPYING.txt',
+        'extern/CommonLibSSE-v1.6/EXCEPTIONS.md',
+        'extern/CommonLibSSE-v1.6/lib/commonlib-shared/LICENSE',
+        'extern/CommonLibSSE-v1.6/lib/commonlib-shared/EXCEPTIONS',
         'extern/CommonLibF4/LICENSE',
         'extern/CommonLibSF/COPYING',
         'extern/CommonLibSF/EXCEPTIONS'

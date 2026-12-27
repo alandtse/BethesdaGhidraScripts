@@ -11,7 +11,7 @@ Example::
         --ref-label se \
         --target scripts/commonlibsse/refs/svr_vtables.csv \
         --target-label svr \
-        --out scripts/commonlibsse/refs/shift_svr.json
+        --out scripts/commonlibsse/refs/shift_vr.json
 """
 from __future__ import annotations
 

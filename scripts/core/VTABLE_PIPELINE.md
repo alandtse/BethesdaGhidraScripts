@@ -8,8 +8,8 @@ patch revisions and runtimes:
 
 | Runtime | Drift vs CommonLib header layout |
 |---|---|
-| Skyrim SE 1.5.97 | none (canonical) |
-| Skyrim AE 1.6.1170 | none |
+| Skyrim 1.5.97 | none (canonical) |
+| Skyrim 1.6.1170 | none |
 | Skyrim VR 1.4.15 | +2 slots in Actor (insertion before KillDying) |
 | Fallout 4 OG 1.10.163 | header reference |
 | Fallout 4 NG 1.10.984 | drifted (under verification) |
@@ -90,8 +90,8 @@ Walkthrough for, say, Skyrim VR (assuming it's loaded in Ghidra as
 cd scripts/core
 python3 vtable_dumper.py \
     --program SkyrimVR.exe.unpacked.exe \
-    --label svr \
-    --out ../commonlibsse/refs/svr_vtables.csv
+    --label vr \
+    --out ../commonlibsse/refs/vr_vtables.csv
 
 # 2. Dump the reference (canonical) binary -- skip if already done
 python3 vtable_dumper.py \
@@ -102,15 +102,15 @@ python3 vtable_dumper.py \
 # 3. Compute the shift map
 python3 build_shift_map.py \
     --ref ../commonlibsse/refs/se_vtables.csv --ref-label se \
-    --target ../commonlibsse/refs/svr_vtables.csv --target-label svr \
-    --out ../commonlibsse/refs/shift_svr.json
+    --target ../commonlibsse/refs/vr_vtables.csv --target-label vr \
+    --out ../commonlibsse/refs/shift_vr.json
 
 # 4. Run the build -- patcher picks up the new shift map automatically
 cd ..
 python3 commonlibsse/parse_commonlib_types.py
 
 # 5. (Optional) Add or refresh hand-verified anchors for that version
-#    Edit scripts/commonlibsse/anchors/svr.csv to lock in known
+#    Edit scripts/commonlibsse/anchors/vr.csv to lock in known
 #    PlayerCharacter::Update / Actor::UpdateNonRenderSafe slots.
 ```
 
