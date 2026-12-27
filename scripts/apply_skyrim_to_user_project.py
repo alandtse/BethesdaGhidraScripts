@@ -17,6 +17,7 @@ must NOT be open while this script runs.
 Headless mode -- no GUI required.
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "core"))
 import toolchain  # noqa: E402
 
 REPO_DIR    = Path(__file__).resolve().parent.parent
-GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR  = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 SCRIPTS_OUT = REPO_DIR / "ghidrascripts"
 
 

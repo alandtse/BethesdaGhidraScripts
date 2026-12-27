@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 REPO_DIR    = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR  = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 
 DUMP_CSV = REPO_DIR / "scripts" / "commonlibsf" / "refs" / "sf116_named_from_combined_final.csv"
 

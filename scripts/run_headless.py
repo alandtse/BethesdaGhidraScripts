@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 REPO_DIR       = Path(__file__).parent.parent
-GHIDRA_DIR     = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR     = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 EXES_ROOT      = REPO_DIR / "exes"
 SCRIPTS_DIR    = REPO_DIR / "ghidrascripts"
 PROJECTS_DIR   = REPO_DIR / "ghidraprojects"

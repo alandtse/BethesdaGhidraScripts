@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 
 REPO_DIR     = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR   = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR   = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 GENERATED    = REPO_DIR / "ghidrascripts"
 PDB_PUBLICS  = REPO_DIR / "scripts" / "commonlibf4" / "refs" / "f4_221_pdb_publics.txt"
 

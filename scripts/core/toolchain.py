@@ -6,6 +6,10 @@ for "latest".
 
 Windows 10 or 11, x64 only.
 
+BGS_GHIDRA_DIR, BGS_JDK_DIR, BGS_LLVM_DIR and BGS_PYTHON point at an
+existing install instead.  Other versions are unsupported, and such an
+install is never renamed, edited or replaced.
+
 Standard library only: ``bootstrap()`` runs before the venv exists, possibly
 under an older Python, so keep this module importable on Python 3.8+.
 """
@@ -28,15 +32,51 @@ from pathlib import Path
 REPO_DIR = Path(__file__).resolve().parents[2]
 TOOLS_DIR = REPO_DIR / "tools"
 VENV_DIR = REPO_DIR / ".venv"
-GHIDRA_DIR = TOOLS_DIR / "ghidra"
-JDK_DIR = TOOLS_DIR / "jdk"
-LLVM_DIR = TOOLS_DIR / "llvm"
+OVERRIDE_VARS = {"ghidra": "BGS_GHIDRA_DIR", "jdk": "BGS_JDK_DIR",
+                 "llvm": "BGS_LLVM_DIR", "python": "BGS_PYTHON"}
+
+
+# Child processes may start in another folder.
+for _var in OVERRIDE_VARS.values():
+    if os.path.exists(os.environ.get(_var) or ""):
+        os.environ[_var] = os.path.abspath(os.environ[_var])
+
+
+def overridden(tool: str) -> bool:
+    return bool(os.environ.get(OVERRIDE_VARS[tool]))
+
+
+def _tool_dir(tool: str) -> Path:
+    custom = os.environ.get(OVERRIDE_VARS[tool])
+    return Path(custom).resolve() if custom else TOOLS_DIR / tool
+
+
+GHIDRA_DIR = _tool_dir("ghidra")
+JDK_DIR = _tool_dir("jdk")
+LLVM_DIR = _tool_dir("llvm")
 STEAMLESS_DIR = TOOLS_DIR / "Steamless"
 DOWNLOAD_DIR = TOOLS_DIR / "downloads"
 
 LOCK = json.loads((REPO_DIR / "toolchain.lock.json").read_text(encoding="utf-8"))
 REQUIREMENTS = REPO_DIR / "requirements.lock"
-PYTHON_VERSION = tuple(int(x) for x in LOCK["python"].split("."))
+MINIMUM_PYTHON = (3, 12)  # tarfile's extraction filter
+
+
+def _wanted_python():
+    custom = os.environ.get(OVERRIDE_VARS["python"])
+    if custom:
+        try:
+            out = subprocess.run([custom, "-S", "-c", "import sys; print(*sys.version_info[:2])"],
+                                 capture_output=True, text=True, check=True).stdout
+            found = tuple(int(x) for x in out.split())
+            if found >= MINIMUM_PYTHON:
+                return found
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            pass  # _find_python reports it
+    return tuple(int(x) for x in LOCK["python"].split("."))
+
+
+PYTHON_VERSION = _wanted_python()
 
 
 class ToolchainError(RuntimeError):
@@ -213,7 +253,28 @@ def set_aside(path: Path, version) -> None:
 # Individual tools
 # ---------------------------------------------------------------------------
 
+def _check_override(tool: str, found) -> None:
+    if not found:
+        raise ToolchainError("{} does not point at a usable {} install: {}".format(
+            OVERRIDE_VARS[tool], tool, os.environ[OVERRIDE_VARS[tool]]))
+
+
+def warn_overrides() -> None:
+    found = {"ghidra": ghidra_version, "jdk": java_version, "llvm": clang_version,
+             "python": lambda: "{}.{}".format(*PYTHON_VERSION)}
+    for tool, probe in found.items():
+        if overridden(tool):
+            pinned = LOCK[tool] if tool == "python" else LOCK[tool]["version"]
+            have = probe()
+            print("  {} {} from {} (pinned {}){}".format(
+                tool, have, OVERRIDE_VARS[tool], pinned,
+                "" if have == pinned else " -- unsupported, may not work"))
+
+
 def ensure_ghidra() -> None:
+    if overridden("ghidra"):
+        _check_override("ghidra", ghidra_version(GHIDRA_DIR))
+        return
     pin = LOCK["ghidra"]
     have = ghidra_version()
     if have != pin["version"]:
@@ -224,6 +285,9 @@ def ensure_ghidra() -> None:
 
 
 def ensure_jdk() -> None:
+    if overridden("jdk"):
+        _check_override("jdk", java_version(JDK_DIR))
+        return
     pin = LOCK["jdk"]
     have = java_version()
     if have != pin["version"]:
@@ -244,6 +308,9 @@ def _llvm_wanted(rel: str) -> bool:
 
 
 def ensure_llvm() -> None:
+    if overridden("llvm"):
+        _check_override("llvm", clang_version())
+        return
     pin = LOCK["llvm"]
     have = clang_version()
     if have != pin["version"]:
@@ -272,6 +339,8 @@ def ensure_steamless() -> None:
 
 def _point_ghidra_at_jdk() -> None:
     """Make ghidraRun / analyzeHeadless use the pinned JDK, not a system one."""
+    if overridden("ghidra"):
+        return
     props = GHIDRA_DIR / "support" / "launch.properties"
     if not props.is_file():
         return
@@ -303,6 +372,7 @@ def apply_env() -> None:
     os.environ["JAVA_HOME"] = str(home)
     os.environ["JAVA_HOME_OVERRIDE"] = str(home)
     os.environ["GHIDRA_INSTALL_DIR"] = str(GHIDRA_DIR)
+    os.environ["BGS_ACTIVE_GHIDRA_DIR"] = str(GHIDRA_DIR)
     os.environ["BGS_CLANG"] = str(clang_path())
     front = [str(home / "bin"), str(LLVM_DIR / "bin")]
     rest = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p not in front]
@@ -331,28 +401,40 @@ _PROBE = ("import sys; v = sys.version_info; "
 
 def _find_python() -> str:
     dotted = "{}.{}".format(*PYTHON_VERSION)
-    candidates = []
-    if os.environ.get("BGS_PYTHON"):
-        candidates.append([os.environ["BGS_PYTHON"]])
-    candidates.append([sys.executable])
-    candidates.append(["py", "-" + dotted])
+    if overridden("python"):
+        custom = os.environ["BGS_PYTHON"]
+        if VENV_DIR.resolve() in Path(custom).resolve().parents:
+            raise ToolchainError("BGS_PYTHON must not point into " + str(VENV_DIR))
+        candidates = [[custom]]
+    else:
+        candidates = [[sys.executable], ["py", "-" + dotted]]
     for cmd in candidates:
         try:
-            out = subprocess.run(cmd + ["-c", _PROBE], capture_output=True,
+            out = subprocess.run(cmd + ["-S", "-c", _PROBE], capture_output=True,
                                  text=True, check=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             continue
         if out:
             return out
+    if overridden("python"):
+        raise ToolchainError("BGS_PYTHON is not a 64-bit final release of Python {}.{} or later: {}"
+                             .format(*MINIMUM_PYTHON, os.environ["BGS_PYTHON"]))
     raise ToolchainError(
         "64-bit Python {0} (a final release) is required and was not found.\n"
         "Install it from https://www.python.org/downloads/ or set BGS_PYTHON "
         "to its path.".format(dotted))
 
 
+def _base_prefix(python) -> str:
+    return subprocess.run([str(python), "-S", "-c", "import sys; print(sys.base_prefix)"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
 def _requirements_fingerprint() -> str:
     data = (REQUIREMENTS.read_bytes() + LOCK["ghidra"]["sha256"].encode()
             + LOCK["jpype"]["version"].encode())
+    if overridden("ghidra"):
+        data += "{}|{}".format(GHIDRA_DIR, ghidra_version(GHIDRA_DIR)).encode()
     return hashlib.sha256(data).hexdigest()
 
 
@@ -371,6 +453,8 @@ def _install_packages() -> None:
     def bundled(*patterns):
         paths = []
         for pattern in patterns:
+            if overridden("ghidra"):  # take whatever that Ghidra ships
+                pattern = re.sub(r"-\d+(\.\d+)+", "-*", pattern)
             found = sorted(dist.glob(pattern))
             if not found:
                 raise ToolchainError("Ghidra download is missing " + pattern)
@@ -410,8 +494,9 @@ def _package_problems():
     from importlib.metadata import PackageNotFoundError, version
     wanted = dict(re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;\\]+)",
                              REQUIREMENTS.read_text(encoding="utf-8"), re.M))
-    wanted["jpype1"] = LOCK["jpype"]["version"]
-    wanted["pyghidra"] = LOCK["ghidra"]["pyghidra"]
+    if not overridden("ghidra"):
+        wanted["jpype1"] = LOCK["jpype"]["version"]
+        wanted["pyghidra"] = LOCK["ghidra"]["pyghidra"]
     problems = []
     for name, pin in wanted.items():
         try:
@@ -431,8 +516,9 @@ def _repair() -> None:
         print("  Repairing Python packages: " + ", ".join(problems))
         marker.unlink()
     # A tool whose version file survived but whose program did not.
-    for folder, needed in ((GHIDRA_DIR, "ghidraRun.bat"), (JDK_DIR, "bin/java.exe")):
-        if folder.is_dir() and not (folder / needed).is_file():
+    for tool, folder, needed in (("ghidra", GHIDRA_DIR, "ghidraRun.bat"),
+                                 ("jdk", JDK_DIR, "bin/java.exe")):
+        if not overridden(tool) and folder.is_dir() and not (folder / needed).is_file():
             set_aside(folder, "damaged")
     try:
         ensure_build_tools()
@@ -447,21 +533,25 @@ def bootstrap(script: str, args) -> None:
     require_windows()
     if not in_venv():
         py = _venv_python()
+        base = _find_python() if overridden("python") else None
         ok = False
         if py.is_file():
             try:
                 ok = bool(subprocess.run([str(py), "-c", _PROBE], capture_output=True,
                                          text=True, check=True).stdout.strip())
+                if ok and base:
+                    ok = _base_prefix(py) == _base_prefix(base)
             except (OSError, subprocess.CalledProcessError):
                 ok = False
         if not ok:
-            base = _find_python()
+            base = base or _find_python()
             set_aside(VENV_DIR, "other-python")
             print("Creating virtual environment in .venv ...")
             subprocess.check_call([base, "-m", "venv", str(VENV_DIR)])
         cmd = [str(py), script] + list(args)
         sys.exit(subprocess.call(cmd))
 
+    warn_overrides()
     _repair()
     _install_packages()
     ensure_ghidra()
@@ -493,14 +583,16 @@ def require(clang: bool = True, ghidra: bool = True) -> None:
             have = version("jpype1")
         except Exception:
             have = None
-        if have != LOCK["jpype"]["version"]:
+        if not overridden("ghidra") and have != LOCK["jpype"]["version"]:
             problems.append("JPype1 {} required, found {}".format(LOCK["jpype"]["version"], have))
-        if ghidra_version() != LOCK["ghidra"]["version"]:
-            problems.append("Ghidra {} required".format(LOCK["ghidra"]["version"]))
-        if java_version() != LOCK["jdk"]["version"]:
-            problems.append("JDK {} required".format(LOCK["jdk"]["version"]))
-    if clang and clang_version() != LOCK["llvm"]["version"]:
-        problems.append("clang {} required".format(LOCK["llvm"]["version"]))
+        for tool, label, found in (("ghidra", "Ghidra", ghidra_version(GHIDRA_DIR)),
+                                   ("jdk", "JDK", java_version(JDK_DIR))):
+            if not found or (not overridden(tool) and found != LOCK[tool]["version"]):
+                problems.append("{} {} required".format(label, LOCK[tool]["version"]))
+    if clang:
+        found = clang_version()
+        if not found or (not overridden("llvm") and found != LOCK["llvm"]["version"]):
+            problems.append("clang {} required".format(LOCK["llvm"]["version"]))
     if problems:
         sys.exit("ERROR: pinned environment not satisfied:\n  - " + "\n  - ".join(problems)
                  + "\nRun `python run.py setup` first, then use .venv's Python.")

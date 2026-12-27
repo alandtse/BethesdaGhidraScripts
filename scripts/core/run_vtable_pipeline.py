@@ -36,7 +36,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO_DIR    = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR  = Path(os.environ.get("BGS_ACTIVE_GHIDRA_DIR") or REPO_DIR / "tools" / "ghidra")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine.demangle import demangle_class  # noqa: E402
