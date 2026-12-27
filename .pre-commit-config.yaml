@@ -8,10 +8,14 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        # Generated dumps: rewriting them only adds diff noise.
+        exclude: &refs '^scripts/[^/]+/refs/'
       - id: end-of-file-fixer
+        exclude: *refs
       - id: check-yaml
       - id: check-merge-conflict
       - id: mixed-line-ending
+        exclude: *refs
       - id: check-added-large-files
         # AE 1.7.99's format-5 address library is a dense per-id array (not
         # delta-encoded like format 1/2), so it's genuinely ~2.2MB.
