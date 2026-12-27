@@ -1,3 +1,6 @@
+# Store text as LF whatever the committer's core.autocrlf is.
+* text=auto
+
 # Identity-bound artifacts must reach the working tree byte-for-byte.
 #
 # Several reference corpora are validated against a SHA-256 recorded in a sibling
