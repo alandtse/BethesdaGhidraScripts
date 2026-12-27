@@ -17,7 +17,6 @@ must NOT be open while this script runs.
 Headless mode -- no GUI required.
 """
 import argparse
-import os
 import sys
 from pathlib import Path
 
