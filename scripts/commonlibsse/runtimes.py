@@ -94,7 +94,10 @@ def check_version(rt: Runtime, version) -> None:
 
 
 def find_exe(rt: Runtime):
-    folder = os.path.join(PROJECT_DIR, 'exes', 'skyrim', rt.key)
+    return _first_exe(os.path.join(PROJECT_DIR, 'exes', 'skyrim', rt.key))
+
+
+def _first_exe(folder):
     exes = [p for p in sorted(glob.glob(os.path.join(folder, '*.exe')))
             if 'unpacked' not in os.path.basename(p).lower()]
     return exes[0] if exes else None
@@ -105,9 +108,8 @@ def migrate_exe_folders() -> None:
     skyrim = os.path.join(PROJECT_DIR, 'exes', 'skyrim')
     for old in ('se', 'ae'):
         source = os.path.join(skyrim, old)
-        exes = [p for p in glob.glob(os.path.join(source, '*.exe'))
-                if 'unpacked' not in os.path.basename(p).lower()]
-        version = get_pe_version(exes[0]) if exes else None
+        exe = _first_exe(source)
+        version = get_pe_version(exe) if exe else None
         key = next((rt.key for rt in RUNTIMES.values()
                     if version and rt.key != 'vr' and tuple(version[:2]) == (1, rt.minor)), None)
         if not key:
@@ -253,7 +255,7 @@ def _sync_repo(path, url, branch, update, state):
     print('  {:<24} {:<14} {}'.format(name, branch or 'default', commit[:10]))
 
 
-def _save_state(state) -> None:
+def save_state(state) -> None:
     # Saved after each repository so that a later failure cannot undo an update.
     with open(STATE_FILE, 'w', encoding='utf-8') as fh:
         json.dump(state, fh, indent=2)
@@ -270,7 +272,7 @@ def sync_sources(update: bool = False) -> dict:
         if rt.checkout not in done:
             done.add(rt.checkout)
             _sync_repo(os.path.join(EXTERN_DIR, rt.checkout), COMMONLIB_URL, rt.branch, update, state)
-            _save_state(state)
+            save_state(state)
     _sync_repo(ALDB_DIR, ALDB_URL, None, update, state)
-    _save_state(state)
+    save_state(state)
     return state

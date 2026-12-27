@@ -147,17 +147,6 @@ def detect():
     return found
 
 
-def _set_aside(exe: Path, version) -> None:
-    """Rename out of the way of the *.exe lookup, never over an earlier backup."""
-    base = "{}.replaced-{}".format(exe.name, _text(version))
-    target, number = exe.with_name(base), 1
-    while target.exists():
-        number += 1
-        target = exe.with_name("{}-{}".format(base, number))
-    exe.rename(target)
-    print("  Kept the previous {} as {}".format(exe.name, target.name))
-
-
 def import_installed(title: Title, exe: Path) -> None:
     """Copy the installed game unless its version folder already has that build."""
     version = _version_of(exe)
@@ -180,7 +169,7 @@ def import_installed(title: Title, exe: Path) -> None:
     destination = folder / title.exe
     for old in dict.fromkeys(p for p in (current, destination) if p and p.exists()):
         if old.exists():  # current and destination can differ only in case
-            _set_aside(old, _version_of(old))
+            toolchain.set_aside(old, _text(_version_of(old)))
     partial.replace(destination)
     print("  Copied to exes/{}/{}/".format(title.game, name))
 
@@ -255,4 +244,4 @@ def fetch_sources(wanted, update: bool = False) -> None:
                             "--", "extern/" + name], cwd=str(toolchain.REPO_DIR), check=True)
         else:
             runtimes._sync_repo(str(path), url, branch, update, state)
-    state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+            runtimes.save_state(state)

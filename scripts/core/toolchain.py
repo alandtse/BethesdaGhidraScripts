@@ -196,7 +196,7 @@ def _extract(archive: Path, dest: Path, keep=None) -> None:
     shutil.rmtree(staging, ignore_errors=True)
 
 
-def _set_aside(path: Path, version) -> None:
+def set_aside(path: Path, version) -> None:
     """Keep a wrong-version install instead of deleting the user's files."""
     if not path.exists():
         return
@@ -217,7 +217,7 @@ def ensure_ghidra() -> None:
     pin = LOCK["ghidra"]
     have = ghidra_version()
     if have != pin["version"]:
-        _set_aside(GHIDRA_DIR, have)
+        set_aside(GHIDRA_DIR, have)
         _extract(fetch(pin["url"], pin["sha256"], "Ghidra " + pin["version"]), GHIDRA_DIR)
     if ghidra_version() != pin["version"]:
         raise ToolchainError("Ghidra {} required".format(pin["version"]))
@@ -227,7 +227,7 @@ def ensure_jdk() -> None:
     pin = LOCK["jdk"]
     have = java_version()
     if have != pin["version"]:
-        _set_aside(JDK_DIR, have)
+        set_aside(JDK_DIR, have)
         _extract(fetch(pin["url"], pin["sha256"], "JDK " + pin["version"]), JDK_DIR)
     if java_version() != pin["version"]:
         raise ToolchainError("JDK {} required, found {}".format(pin["version"], java_version()))
@@ -247,7 +247,7 @@ def ensure_llvm() -> None:
     pin = LOCK["llvm"]
     have = clang_version()
     if have != pin["version"]:
-        _set_aside(LLVM_DIR, have)
+        set_aside(LLVM_DIR, have)
         _extract(fetch(pin["url"], pin["sha256"], "LLVM " + pin["version"]),
                  LLVM_DIR, keep=_llvm_wanted)
     if clang_version() != pin["version"]:
@@ -260,7 +260,7 @@ def ensure_steamless() -> None:
     have = marker.read_text().strip() if marker.is_file() else None
     if have == pin["version"] and (STEAMLESS_DIR / "Steamless.CLI.exe").is_file():
         return
-    _set_aside(STEAMLESS_DIR, have)
+    set_aside(STEAMLESS_DIR, have)
     archive = fetch(pin["url"], pin["sha256"], "Steamless " + pin["version"])
     STEAMLESS_DIR.mkdir(parents=True)
     with zipfile.ZipFile(archive) as zf:
@@ -433,7 +433,7 @@ def _repair() -> None:
     # A tool whose version file survived but whose program did not.
     for folder, needed in ((GHIDRA_DIR, "ghidraRun.bat"), (JDK_DIR, "bin/java.exe")):
         if folder.is_dir() and not (folder / needed).is_file():
-            _set_aside(folder, "damaged")
+            set_aside(folder, "damaged")
     try:
         ensure_build_tools()
     except ToolchainError as e:
@@ -456,7 +456,7 @@ def bootstrap(script: str, args) -> None:
                 ok = False
         if not ok:
             base = _find_python()
-            _set_aside(VENV_DIR, "other-python")
+            set_aside(VENV_DIR, "other-python")
             print("Creating virtual environment in .venv ...")
             subprocess.check_call([base, "-m", "venv", str(VENV_DIR)])
         cmd = [str(py), script] + list(args)
