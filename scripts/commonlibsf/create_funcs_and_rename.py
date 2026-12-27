@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 REPO_DIR    = Path(__file__).resolve().parent.parent.parent
-GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR  = Path(os.environ.get("GHIDRA_INSTALL_DIR") or REPO_DIR / "tools" / "ghidra")
 
 sys.path.insert(0, str(REPO_DIR / "scripts" / "core"))
 from engine.sanitize import sanitize_component, split_namespaced  # noqa: E402,F401

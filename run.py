@@ -27,9 +27,7 @@ REPO_DIR      = Path(__file__).resolve().parent
 EXES_ROOT     = REPO_DIR / "exes"
 SCRIPTS_DIR   = REPO_DIR / "scripts"
 TOOLS_DIR     = REPO_DIR / "tools"
-GHIDRA_DIR    = TOOLS_DIR / "ghidra"
 STEAMLESS_DIR = TOOLS_DIR / "Steamless"
-LLVM_DIR      = TOOLS_DIR / "llvm"
 
 GHIDRA_SCRIPTS_DIR  = REPO_DIR / "ghidrascripts"
 PROJECTS_DIR        = REPO_DIR / "ghidraprojects"
@@ -40,6 +38,8 @@ sys.path.insert(0, str(SCRIPTS_DIR / "core"))
 sys.path.insert(0, str(SCRIPTS_DIR / "commonlibsse"))
 import toolchain  # noqa: E402  (stdlib only; safe before .venv exists)
 import games as titles  # noqa: E402  (stdlib only)
+
+GHIDRA_DIR = toolchain.GHIDRA_DIR
 
 
 # Supported runtime versions.  Entries marked "fork" are added by this fork

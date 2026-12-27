@@ -164,6 +164,21 @@ from the verified Ghidra download:
 | capstone / numpy | 5.0.9 / 2.5.4 |
 | Steamless | 3.1.0.5 |
 
+### Using tools you already have
+
+Point any of these at an existing install to use it instead of the download:
+
+| Variable | Folder or file |
+|---|---|
+| `BGS_GHIDRA_DIR` | Ghidra install folder (the one with `ghidraRun.bat`) |
+| `BGS_JDK_DIR` | JDK folder (the one with `bin\java.exe`) |
+| `BGS_LLVM_DIR` | LLVM folder (the one with `bin\clang.exe`) |
+| `BGS_PYTHON` | `python.exe`, 3.12 or later |
+
+Versions other than the pinned ones are unsupported and may not work. These
+installs are never renamed, edited or replaced. Set the variables for every run,
+for example with `setx`; setup reports each one in use.
+
 Run other scripts with `.venv`'s Python (`.venv\Scripts\python.exe`). JPype
 1.8.x is not used: PyGhidra 3.1.0 pins 1.5.2.
 

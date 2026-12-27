@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 REPO_DIR    = Path(__file__).resolve().parent.parent
-GHIDRA_DIR  = REPO_DIR / "tools" / "ghidra"
+GHIDRA_DIR  = Path(os.environ.get("GHIDRA_INSTALL_DIR") or REPO_DIR / "tools" / "ghidra")
 SCRIPTS_OUT = REPO_DIR / "ghidrascripts"
 
 PROJECT_DIR  = Path(r"C:/GhidraProjects/Fallout")
