@@ -9,11 +9,11 @@ Usage:
   python run.py            Interactive menu
   python run.py setup      Install prerequisites + tools (non-interactive)
   python run.py build      Generate scripts + headless import (non-interactive)
-  python run.py all        Full pipeline: setup + build + open Ghidra
+  python run.py all        Full pipeline: setup + build
 
 The first run creates .venv and installs the pinned toolchain listed in
 toolchain.lock.json / requirements.lock (Python 3.14, Ghidra 12.1.4, JDK 25,
-JPype1 1.5.2, LLVM 23.1.7).  Windows 11 x64 only.
+JPype1 1.5.2, LLVM 23.1.7).  Windows 10 or 11, x64 only.
 """
 import json
 import os
@@ -425,7 +425,10 @@ def full_rebuild():
     if not selected:
         download_sources(found)
         return 0
-    if _project_exists() and sys.stdin.isatty():
+    if _project_exists():
+        if not sys.stdin.isatty():
+            print("  Not deleting the Ghidra project without confirmation.")
+            return 1
         print("\n  This deletes the Ghidra project, including any manual edits in it.")
         if input("  Continue? (y/N) > ").strip().lower() != "y":
             print("  Cancelled.")
@@ -447,7 +450,11 @@ def _first_run():
         if not selected:
             download_sources(found)
             return
-        print("\n  First run: processing " + ", ".join(t.label for t, _ in selected) + ".")
+        print("\n  First run: found " + ", ".join(t.label for t, _ in selected) + ".")
+        if not sys.stdin.isatty():
+            return
+        if input("  Import now? This can take hours. (y/N) > ").strip().lower() != "y":
+            return
         process_titles(selected)
     except (Exception, KeyboardInterrupt) as e:
         print(f"  WARNING: automatic processing did not finish: {e!r}")

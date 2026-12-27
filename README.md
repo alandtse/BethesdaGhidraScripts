@@ -5,7 +5,7 @@ signatures, and address-library symbols into Ghidra for Bethesda game binaries.
 
 ## Quick start
 
-Runs on **Windows 11 (x64)** only. Install the Visual Studio Build Tools with the
+Runs on **Windows 10 or 11 (x64)** only. Install the Visual Studio Build Tools with the
 "Desktop development with C++" workload first (see Requirements).
 
 1. Clone the repo:
@@ -16,7 +16,7 @@ cd BethesdaGhidraScripts
 ```
 
 2. Installed games need no copying. They are found through the registry, and on
-   the first run (no Ghidra project yet) they are processed automatically. With
+   the first run (no Ghidra project yet) you are asked whether to import them. With
    several installed you are asked which: numbers such as `1,3`, `all`, or
    `none` (only download what is needed). For other versions, drop the
    executables into the matching folders:
@@ -87,7 +87,7 @@ The status panel at the top shows what's installed and detected. Menu options:
 
 | Option | What it does |
 |--------|-------------|
-| **1** | Fetches the latest CommonLib and AddressLibraryDatabase commits for every title. |
+| **1** | Fetches the latest CommonLib and AddressLibraryDatabase commits for every title. Other runs use the commits this repository pins. |
 | **2** | Picks one title, then copies its installed executable, generates its scripts and imports it. |
 | **3** | Generates the import scripts under `ghidrascripts/` for all detected games. |
 | **4** | Runs the generated scripts against your executables in headless Ghidra. Steam DRM is stripped with Steamless. |
@@ -102,7 +102,7 @@ After an import, open Ghidra with the **Ghidra (Bethesda)** desktop shortcut.
 For CI or scripting, pass a subcommand instead of using the menu:
 
 ```bash
-python run.py setup   # install tools and update CommonLib sources
+python run.py setup   # install tools and update CommonLib sources to latest
 python run.py build   # copy installed games, generate, import
 python run.py all     # setup + build
 ```
@@ -139,12 +139,12 @@ desktop.
 - `--runtime KEY=BUILD` generates for another build and adds the build to the
   file name, e.g. `CommonLibImport_v1_6_1179.py`.
 - Generated scripts refuse to run on a program whose version differs.
-- Old `exes/skyrim/se` and `exes/skyrim/ae` folders are no longer accepted;
-  rename them.
+- Executables in the old `exes/skyrim/se` and `exes/skyrim/ae` folders are
+  moved to the folder matching their version.
 
 ### Requirements
 
-- **Windows 11**, x64
+- **Windows 10 or 11**, x64
 - **Python 3.14** (64-bit, final release)
 - **Git**
 - **Visual Studio Build Tools** with the "Desktop development with C++" workload

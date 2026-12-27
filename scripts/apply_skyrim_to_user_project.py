@@ -46,6 +46,7 @@ VERSIONS = {
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--version', required=True, choices=sorted(VERSIONS),
+                    type=lambda v: {'se': 'v1.5', 'ae': 'v1.6'}.get(v, v),
                     help="Skyrim runtime to apply")
     ap.add_argument('--project-dir',  default=None,
                     help="Directory containing the .gpr (default: "

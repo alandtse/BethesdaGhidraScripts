@@ -100,8 +100,33 @@ def find_exe(rt: Runtime):
     return exes[0] if exes else None
 
 
+def migrate_exe_folders() -> None:
+    """Move executables from the old ``se``/``ae`` folders to their version folder."""
+    skyrim = os.path.join(PROJECT_DIR, 'exes', 'skyrim')
+    for old in ('se', 'ae'):
+        source = os.path.join(skyrim, old)
+        exes = [p for p in glob.glob(os.path.join(source, '*.exe'))
+                if 'unpacked' not in os.path.basename(p).lower()]
+        version = get_pe_version(exes[0]) if exes else None
+        key = next((rt.key for rt in RUNTIMES.values()
+                    if version and rt.key != 'vr' and tuple(version[:2]) == (1, rt.minor)), None)
+        if not key:
+            continue
+        target = os.path.join(skyrim, key)
+        if glob.glob(os.path.join(target, '*.exe')):
+            continue
+        os.makedirs(target, exist_ok=True)
+        for name in os.listdir(source):
+            if not os.path.exists(os.path.join(target, name)):
+                os.rename(os.path.join(source, name), os.path.join(target, name))
+        if not os.listdir(source):
+            os.rmdir(source)
+        print('  Moved exes/skyrim/{}/ to exes/skyrim/{}/'.format(old, key))
+
+
 def check_exe_folders() -> None:
     """Reject folders that are not one of the supported runtimes."""
+    migrate_exe_folders()
     root = os.path.join(PROJECT_DIR, 'exes', 'skyrim')
     if not os.path.isdir(root):
         return
@@ -192,30 +217,44 @@ def _git(path, *args, capture=False):
 
 
 def _sync_repo(path, url, branch, update, state):
+    """Put a checkout at the pinned commit, or at the branch head when ``update``.
+
+    A checkout the user updated stays there until it is updated again.
+    """
     name = os.path.basename(path)
-    if not os.path.exists(os.path.join(path, '.git')):
+    cloned = os.path.exists(os.path.join(path, '.git'))
+
+    def head():
+        return _git(path, 'rev-parse', 'HEAD', capture=True).strip()
+
+    updated = state.get(name, {}).get('updated')
+    in_git = os.path.exists(os.path.join(PROJECT_DIR, '.git'))
+    if in_git and not update:
+        if not (cloned and updated == head()):
+            relative = os.path.relpath(path, PROJECT_DIR).replace(os.sep, '/')
+            _git(PROJECT_DIR, 'submodule', 'update', '--init', '--recursive', '--', relative)
+    elif not cloned:
         if os.path.isdir(path) and os.listdir(path):
+            if not update:  # sources shipped in a release bundle
+                return
             raise RuntimeError('{} exists but is not a git checkout; move it aside.'.format(path))
         cmd = ['git', 'clone', url, path]
         if branch:
             cmd[2:2] = ['--branch', branch]
         subprocess.run(cmd, check=True)
-    elif update or state.get(name) != {
-            'branch': branch or 'HEAD',
-            'commit': _git(path, 'rev-parse', 'HEAD', capture=True).strip()}:
-        # Also covers a checkout moved since the last run (for example by
-        # ``git submodule update`` going back to an old pinned commit).
+    elif update:
         _git(path, 'fetch', url, branch or 'HEAD')
         _git(path, 'checkout', '--quiet', '--detach', 'FETCH_HEAD')
-    # Nested submodules stay at the commits the branch pins (no --remote).
+    # Nested submodules stay at the commits the checkout pins (no --remote).
     _git(path, 'submodule', 'update', '--init', '--recursive')
-    state[name] = {'branch': branch or 'HEAD',
-                   'commit': _git(path, 'rev-parse', 'HEAD', capture=True).strip()}
-    print('  {:<24} {:<14} {}'.format(name, branch or 'default', state[name]['commit'][:10]))
+    commit = head()
+    state[name] = {'branch': branch or 'HEAD', 'commit': commit,
+                   'updated': commit if update else (updated if updated == commit else None)}
+    print('  {:<24} {:<14} {}'.format(name, branch or 'default', commit[:10]))
 
 
 def sync_sources(update: bool = False) -> dict:
-    """Clone (first run) or update the Skyrim CommonLib branches and database."""
+    """Check out the Skyrim CommonLib branches and the address database."""
     state = {}
     if os.path.isfile(STATE_FILE):
         with open(STATE_FILE, encoding='utf-8') as fh:

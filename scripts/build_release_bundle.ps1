@@ -93,15 +93,6 @@ try {
             [PSCustomObject]@{ Sha = $matches[1]; Path = $matches[2] }
         }
     })
-    # The Skyrim 1.6 branch is a plain clone, not a submodule.  It and its
-    # nested commonlib-shared must ship too (GPL-3.0 corresponding source).
-    foreach ($extra in @('extern/CommonLibSSE-v1.6',
-                         'extern/CommonLibSSE-v1.6/lib/commonlib-shared')) {
-        if (Test-Path (Join-Path $RepoRoot "$extra/.git")) {
-            $extraSha = (git -C (Join-Path $RepoRoot $extra) rev-parse HEAD).Trim()
-            $submodules += [PSCustomObject]@{ Sha = $extraSha; Path = $extra }
-        }
-    }
     foreach ($sm in $submodules) {
         $smAbs = Join-Path $RepoRoot $sm.Path
         $smOut = Join-Path $stagePath $sm.Path

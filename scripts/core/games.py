@@ -126,6 +126,11 @@ def present_folders(title: Title):
 
 def detect():
     """(title, installed exe or None) for every title there is something to do for."""
+    try:
+        import runtimes
+        runtimes.migrate_exe_folders()
+    except Exception as e:
+        warn("could not move the old Skyrim folders: {}".format(e))
     found = []
     for title in TITLES:
         installed = None
@@ -163,7 +168,8 @@ def import_installed(title: Title, exe: Path) -> None:
     shutil.copyfile(exe, partial)
     partial.replace(folder / title.exe)
     if current and current.name.lower() != title.exe.lower():
-        current.unlink()
+        # Keep the user's file, out of the way of the *.exe lookup.
+        current.replace(current.with_name(current.name + ".replaced"))
     print("  Copied to exes/{}/{}/".format(title.game, name))
 
 

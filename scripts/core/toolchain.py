@@ -4,7 +4,7 @@ Exact versions, URLs and SHA-256 digests live in ``toolchain.lock.json``;
 Python packages live in ``requirements.lock``.  Nothing here asks a server
 for "latest".
 
-Windows 11 x64 only.
+Windows 10 or 11, x64 only.
 
 Standard library only: ``bootstrap()`` runs before the venv exists, possibly
 under an older Python, so keep this module importable on Python 3.8+.
@@ -43,10 +43,9 @@ class ToolchainError(RuntimeError):
     pass
 
 
-def require_windows11() -> None:
-    # Windows 11 still reports major version 10; its builds start at 22000.
-    if sys.platform != "win32" or sys.getwindowsversion().build < 22000:
-        raise ToolchainError("Windows 11 is required.")
+def require_windows() -> None:
+    if sys.platform != "win32" or sys.getwindowsversion().major < 10:
+        raise ToolchainError("Windows 10 or later is required.")
     if platform.machine().upper() != "AMD64":
         raise ToolchainError("x64 Windows is required, found " + platform.machine())
 
@@ -445,7 +444,7 @@ def _repair() -> None:
 
 def bootstrap(script: str, args) -> None:
     """First run creates .venv; every run ends up inside it, fully pinned."""
-    require_windows11()
+    require_windows()
     if not in_venv():
         py = _venv_python()
         ok = False
@@ -480,7 +479,7 @@ def bootstrap(script: str, args) -> None:
 def require(clang: bool = True, ghidra: bool = True) -> None:
     """Fail fast when a script is run outside the pinned environment."""
     try:
-        require_windows11()
+        require_windows()
     except ToolchainError as e:
         sys.exit("ERROR: " + str(e))
     problems = []
