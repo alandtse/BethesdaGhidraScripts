@@ -3,6 +3,9 @@
 # across the rest of the tree incrementally as it is brought up to standard.
 #   install:  pre-commit install
 #   run all:  pre-commit run --all-files
+ci:
+  # pre-commit.ci has no pytest; the tests run in the local hook.
+  skip: [commonlibvr-tests]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
